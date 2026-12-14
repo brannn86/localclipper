@@ -1,8 +1,29 @@
 <script>
   import { api, resetJob, fmtTime } from '../api.svelte.js'
+  import ClaudeGuide from '../ClaudeGuide.svelte'
   let { go, ctx } = $props()
   let p = $state(null)
   let error = $state(null)
+  let repicking = $state(false)
+  let guide = $state('')
+  let claudeModel = $state('sonnet')
+
+  function openRepick() {
+    guide = p.project.settings.guide ?? ''
+    claudeModel = p.project.settings.claude_model ?? 'sonnet'
+    repicking = true
+  }
+
+  async function repick() {
+    const edited = p.outputs.length || p.clips.some((c) => c.word_edits && Object.keys(c.word_edits).length)
+    if (!confirm(`Ask Claude for new clips?${edited ? ' This replaces the current clips, your edits and rendered files.' : ' This replaces the current clips.'}`)) return
+    error = null
+    try {
+      resetJob(ctx.pid)
+      await api('repick', ctx.pid, guide, claudeModel)
+      go('Processing')
+    } catch (e) { error = String(e?.message ?? e) }
+  }
 
   // svelte-ignore state_referenced_locally (App remounts screens when ctx changes)
   api('project', ctx.pid).then((r) => (p = r))
@@ -38,8 +59,10 @@
       <button class="ghost sm" onclick={() => go('Home')}>← Projects</button>
       <h1>{p.project.title}</h1>
       <p class="muted">{clips.length} moments picked by Claude · {formats.join(' + ').replaceAll('x', ':')}{p.transcript ? ` · ${p.transcript.lang} · ${p.transcript.model}` : ''}</p>
+      {#if p.project.settings.guide}<p class="muted small guide">Claude ({p.project.settings.claude_model ?? 'sonnet'}) was told: “{p.project.settings.guide}”</p>{/if}
     </div>
     <div class="row">
+      <button onclick={() => (repicking ? (repicking = false) : openRepick())}>↻ Re-pick with Claude</button>
       <button onclick={() => api('open_folder', ctx.pid)}>Open output folder</button>
       <button class="primary" disabled={!missing} onclick={render}>
         {missing ? `Render ${missing} clip${missing > 1 ? 's' : ''}` : count ? 'All selected rendered' : 'Nothing selected'}
@@ -47,6 +70,15 @@
     </div>
   </div>
   {#if error}<div class="err">{error}</div>{/if}
+
+  {#if repicking}
+    <div class="card col">
+      <h3>Re-pick clips</h3>
+      <p class="muted small">Keeps the video and transcript; only asks Claude again (about a minute).</p>
+      <ClaudeGuide bind:guide bind:model={claudeModel} />
+      <div class="row"><button class="primary" onclick={repick}>Re-pick clips</button><button class="ghost" onclick={() => (repicking = false)}>Cancel</button></div>
+    </div>
+  {/if}
 
   <div class="grid">
     {#each p.clips as c}
@@ -81,6 +113,7 @@
 {/if}
 
 <style>
+  .guide { max-width: 700px; margin-top: 4px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
   .clip { padding: 10px; display: flex; flex-direction: column; gap: 10px; opacity: .6; }
   .clip.sel { opacity: 1; border-color: #3a4150; }

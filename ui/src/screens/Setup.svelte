@@ -1,6 +1,7 @@
 <script>
   import { kits, models, languages } from '../mock.js'
   import { api, resetJob } from '../api.svelte.js'
+  import ClaudeGuide from '../ClaudeGuide.svelte'
   let { go, ctx } = $props()
 
   // svelte-ignore state_referenced_locally (App remounts screens when ctx changes)
@@ -17,6 +18,8 @@
   let vertical = $state(true)
   let landscape = $state(false)
   let platform = $state('TikTok')
+  let guide = $state('')
+  let claudeModel = $state('sonnet')
   let info = $state(null)
   let error = $state(null)
   let starting = $state(false)
@@ -33,7 +36,7 @@
     error = null
     try {
       const formats = [vertical && '9x16', landscape && '16x9'].filter(Boolean)
-      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform })
+      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform, guide, claude_model: claudeModel })
       resetJob(pid)
       go('Processing', { pid })
     } catch (e) {
@@ -94,6 +97,11 @@
       <label>Min length (s)<input type="number" min="5" max={maxLen - 1} bind:value={minLen} style="width:100px" /></label>
       <label>Max length (s)<input type="number" min={minLen + 1} max="180" bind:value={maxLen} style="width:100px" /></label>
     </div>
+  </div>
+
+  <div class="card col">
+    <h3>Picking moments</h3>
+    <ClaudeGuide bind:guide bind:model={claudeModel} />
   </div>
 
   <div class="card col">

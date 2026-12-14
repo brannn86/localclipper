@@ -16,7 +16,7 @@ NEEDS_PREVIEW = sys.platform == "linux"  # Linux webview (Qt) can't play H.264: 
 ROOT = Path(os.environ.get("LOCALCLIPPER_HOME", Path.home() / "LocalClipper"))
 
 DEFAULTS = {"clips": 8, "min_len": 30, "max_len": 60, "model": "large-v3-turbo", "lang": None,
-            "formats": ["9x16"], "safe": "TikTok", "claude_model": "sonnet", "force_cpu": False}
+            "formats": ["9x16"], "safe": "TikTok", "claude_model": "sonnet", "guide": "", "force_cpu": False}
 
 
 def read_json(path):
@@ -27,6 +27,17 @@ def write_json(path, data):
     tmp = Path(path).with_suffix(".tmp")  # write-then-rename: a crash never leaves half a file
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def presets():
+    """Instruction presets: built-ins plus the user's own (presets.json). User entries win by name."""
+    f = ROOT / "presets.json"
+    return {**pick.PRESETS, **(read_json(f) if f.exists() else {})}
+
+
+def save_presets(user):
+    ROOT.mkdir(parents=True, exist_ok=True)
+    write_json(ROOT / "presets.json", user)
 
 
 def is_url(s):
@@ -88,7 +99,8 @@ def run(d, on_update=print):
 
     if clips is None:
         prog.update("pick", None, "Picking moments with Claude")
-        clips = pick.pick(transcript, st["clips"], st["min_len"], st["max_len"], st["claude_model"])
+        clips = pick.pick(transcript, st["clips"], st["min_len"], st["max_len"], st["claude_model"],
+                          st.get("guide", ""))  # .get: projects made before instructions existed
         for c in clips:
             c["selected"] = True
         write_json(d / "clips.json", clips)

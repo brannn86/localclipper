@@ -46,7 +46,7 @@ def frames(src, start, dur, src_w, src_h):
 def analyze(src, start, dur, src_w, src_h, on_frac=None):
     """Per sampled frame: (t, is_cut, [(x_center 0..1, face_width 0..1, mouth_motion)])."""
     import cv2
-    cv2.setLogLevel(2)  # errors only: YuNet prints a harmless backend warning
+    cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)  # YuNet prints a harmless backend warning
     det = None
     prev_hist, prev_mouths, out = None, {}, []
     total = max(1, int(dur * FPS))

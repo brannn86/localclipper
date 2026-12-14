@@ -82,10 +82,31 @@ def clean(raw, transcript, n, min_len, max_len):
     return out
 
 
-def pick(transcript, n=8, min_len=30, max_len=60, model="sonnet"):
-    prompt = (f"Pick the {n + 3} best clip moments, each {min_len}-{max_len} seconds long, ranked by viral potential "
-              f"(score 0-100). start/end are seconds from the transcript timestamps. Clips must not overlap.\n\n"
-              f"TRANSCRIPT (language: {transcript['lang']}):\n{transcript_text(transcript)}")
+MODELS = ["sonnet", "opus", "haiku"]  # Claude Code aliases: always the latest of each
+
+PRESETS = {  # built-in instruction presets; users can add their own (stored in presets.json)
+    "Educational": "Pick moments where one clear, practical insight or tip is explained completely. "
+                   "Prefer clips that teach something a viewer can use right away.",
+    "Funny": "Pick the funniest moments: jokes, banter, laughter, absurd or awkward stories. "
+             "The punchline must be inside the clip.",
+    "Hot takes": "Pick strong opinions, controversial statements and disagreements that make viewers want to comment.",
+    "Stories": "Pick personal stories with a clear setup, tension and ending.",
+    "Emotional": "Pick emotional, vulnerable or inspiring moments.",
+}
+
+
+def build_prompt(transcript, n, min_len, max_len, guide=""):
+    rules = (f"Pick the {n + 3} best clip moments, each {min_len}-{max_len} seconds long, ranked by viral potential "
+             f"(score 0-100). start/end are seconds from the transcript timestamps. Clips must not overlap.")
+    if guide.strip():
+        # user's own direction outranks our taste, but not the hard rules above
+        rules += ("\n\nEDITOR INSTRUCTIONS (follow these first when choosing moments and writing titles, hooks and "
+                  f"captions; the length and overlap rules above still apply):\n{guide.strip()}")
+    return f"{rules}\n\nTRANSCRIPT (language: {transcript['lang']}):\n{transcript_text(transcript)}"
+
+
+def pick(transcript, n=8, min_len=30, max_len=60, model="sonnet", guide=""):
+    prompt = build_prompt(transcript, n, min_len, max_len, guide)
     clips = clean(ask_claude(prompt, model), transcript, n, min_len, max_len)
     if not clips:
         clips = clean(ask_claude(prompt + "\n\nYour previous answer had no usable clips. Follow the length rule exactly.", model),

@@ -15,6 +15,9 @@ const fake = {
   project: () => structuredClone(sample.project),
   choose_video: () => '/home/me/Videos/podcast.mp4',
   create_project: () => 'demo',
+  presets: () => [{ name: 'Educational', text: 'Pick moments where one clear, practical insight is explained.', builtin: true },
+                  { name: 'Funny', text: 'Pick the funniest moments. The punchline must be inside the clip.', builtin: true }],
+  claude_models: () => ['sonnet', 'opus', 'haiku'],
 }
 
 export async function api(name, ...args) {

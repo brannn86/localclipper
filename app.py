@@ -13,7 +13,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 import bottle
 import webview
 
-from clipper import hw, pipeline
+from clipper import hw, pick, pipeline
 
 DIST = Path(__file__).parent / "ui" / "dist" / "index.html"
 PROJECTS = pipeline.ROOT / "projects"
@@ -85,6 +85,8 @@ class Api:
         return out
 
     def create_project(self, source, settings):
+        if settings.get("claude_model", "sonnet") not in pick.MODELS:
+            raise ValueError(f"Unknown Claude model: {settings['claude_model']}")
         d = pipeline.new_project(source, **settings)
         self.start(d.name)
         return d.name
@@ -121,6 +123,45 @@ class Api:
             os.startfile(d)
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(d)])
+
+    # --- Claude instructions ------------------------------------------------
+    def presets(self):
+        """[{name, text, builtin}] — built-ins first, then the user's own."""
+        user = {k: v for k, v in pipeline.presets().items() if pick.PRESETS.get(k) != v}
+        return ([{"name": k, "text": v, "builtin": True} for k, v in pick.PRESETS.items() if k not in user] +
+                [{"name": k, "text": v, "builtin": False} for k, v in user.items()])
+
+    def save_preset(self, name, text):
+        name = name.strip()
+        if not name or not text.strip():
+            raise ValueError("A preset needs a name and some instructions")
+        f = pipeline.ROOT / "presets.json"
+        user = pipeline.read_json(f) if f.exists() else {}
+        user[name] = text.strip()
+        pipeline.save_presets(user)
+
+    def delete_preset(self, name):
+        f = pipeline.ROOT / "presets.json"
+        user = pipeline.read_json(f) if f.exists() else {}
+        user.pop(name, None)  # built-ins can't be deleted; deleting an edited built-in restores the original
+        pipeline.save_presets(user)
+
+    def claude_models(self):
+        return pick.MODELS
+
+    def repick(self, pid, guide, claude_model):
+        """New instructions → ask Claude again. Keeps download + transcript; drops clips, edits, renders, previews."""
+        d = project_dir(pid)
+        if self._job:
+            raise RuntimeError("Another project is still processing")
+        if claude_model not in pick.MODELS:
+            raise ValueError(f"Unknown Claude model: {claude_model}")
+        proj = pipeline.read_json(d / "project.json")
+        proj["settings"].update(guide=guide, claude_model=claude_model)
+        pipeline.write_json(d / "project.json", proj)
+        for f in [d / "clips.json", *(d / "out").glob("clip*"), *(d / "preview").glob("clip*")]:
+            f.unlink(missing_ok=True)
+        self.start(pid)
 
     # --- jobs ---------------------------------------------------------------
     def start(self, pid):

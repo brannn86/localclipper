@@ -19,6 +19,7 @@ uv run python -m clipper.hw   # smoke test: shows whisper device + video encoder
 ```sh
 uv run python -m clipper.cli video.mp4 --clips 8 --min 30 --max 60 --lang id
 uv run python -m clipper.cli "https://youtube.com/watch?v=..." --model large-v3-turbo --formats 9x16,16x9
+uv run python -m clipper.cli video.mp4 --guide "funny moments only" --claude-model opus
 uv run python -m clipper.cli --resume ~/LocalClipper/projects/<folder>   # continue after a crash
 ```
 

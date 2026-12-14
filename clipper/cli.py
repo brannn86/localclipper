@@ -3,7 +3,7 @@ Resume an interrupted project: uv run python -m clipper.cli --resume <project-fo
 import argparse
 import sys
 
-from . import pipeline
+from . import pick, pipeline
 
 
 def show(u):
@@ -24,6 +24,8 @@ def main():
     a.add_argument("--lang", choices=["id", "su", "en"], help="default: auto-detect")
     a.add_argument("--formats", default="9x16", help="comma list: 9x16,16x9")
     a.add_argument("--safe", default="TikTok", choices=["TikTok", "Reels", "Shorts"])
+    a.add_argument("--guide", default="", help="instructions for Claude, e.g. 'funny moments only'")
+    a.add_argument("--claude-model", default="sonnet", choices=pick.MODELS)
     a.add_argument("--cpu", action="store_true", help="force CPU for whisper and encoding")
     args = a.parse_args()
     if not args.source and not args.resume:
@@ -31,7 +33,8 @@ def main():
 
     d = args.resume or pipeline.new_project(
         args.source, clips=args.clips, min_len=args.min_len, max_len=args.max_len, model=args.model,
-        lang=args.lang, formats=args.formats.split(","), safe=args.safe, force_cpu=args.cpu)
+        lang=args.lang, formats=args.formats.split(","), safe=args.safe, force_cpu=args.cpu,
+        guide=args.guide, claude_model=args.claude_model)
     print(f"Project: {d}")
     try:
         out = pipeline.run(d, show)

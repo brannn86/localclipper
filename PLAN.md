@@ -46,6 +46,9 @@ Fallback for that machine only: whisper.cpp CUDA build behind the same `transcri
 5. **Clip editor** — live preview (HTML video + subtitle/safe-zone overlay, no render),
    trim in/out, word-level subtitle text & timing edit, framing timeline
    (auto / speaker A / B / split / wide), title/caption/hashtags, re-render this clip.
+5b. **Claude instructions** ✅ — optional instructions box + presets (built-in and your own, in
+   `~/LocalClipper/presets.json`), Claude model dropdown (sonnet default / opus / haiku), and
+   "Re-pick with Claude" on the Review screen (keeps transcript, replaces clips/edits/renders).
 6. **Brand kits** — list + kit editor (logo + position, fonts, colors, subtitle style,
    intro/outro, extra assets, safe zone presets).
 7. **Settings** — hardware detected (GPU, encoder), whisper model downloads,
@@ -162,6 +165,9 @@ ui/                   # Svelte app
 4. **Wire UI** ✅ — new project, live progress (%, ETA, task), review grid, cancel/resume.
 5. **Clip editor** ✅ — canvas preview with the render's crop math, trim, word text/timing edits,
    framing override per segment, title/hook/caption/hashtags, save & re-render.
+5b. **Claude instructions** ✅ — optional instructions box + presets (built-in and your own, in
+   `~/LocalClipper/presets.json`), Claude model dropdown (sonnet default / opus / haiku), and
+   "Re-pick with Claude" on the Review screen (keeps transcript, replaces clips/edits/renders).
 6. **Brand kits** — editor, logo/fonts/intro/outro → render; Style tab. ⏳ next
 7. **Polish** — first-run checks, model download progress, ETA learning, yt-dlp update button. ⏳
 
