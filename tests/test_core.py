@@ -67,3 +67,20 @@ def test_progress_skip_and_unknown_step():
     assert seen[-1]["pct"] == round(100 * 8 / 38, 1)  # before skip
     p.update("render", 1, "Done")  # skipped/unknown steps are ignored, not a crash
     assert seen[-1]["pct"] == 100
+
+
+def test_clean_ends_on_sentence_not_mid_sentence():
+    t = _transcript()
+    ws = t["segments"][0]["words"]
+    ws[55]["w"] = "end."   # sentence end at 27.9s
+    ws[85]["w"] = "late."  # sentence end at 42.9s: too long for max 30
+    out = pick.clean([_c(10, 40, 90)], t, n=1, min_len=15, max_len=30)
+    assert out[0]["end"] == 27.95  # last word "end." + gap up to the next word, not the max_len clamp mid-sentence
+
+
+def test_hook_shows_briefly_then_fades():
+    t = _transcript()
+    clip = {"start": 0, "end": 30, "hook": "one two three four five six"}
+    assert subs.hook_dur(clip) == 2.8 and subs.hook_dur({**clip, "hook_dur": 1}) == 1
+    ass = subs.build_ass(clip, t, 1080, 1920, subs.DEFAULT_STYLE, "none")
+    assert "Dialogue: 1,0:00:00.00,0:00:02.80,Hook,,0,0,0,,{\\fad(0,300)}one two" in ass

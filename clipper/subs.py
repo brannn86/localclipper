@@ -36,6 +36,13 @@ def lines(words, per_line, gap=0.6):
     return out + [cur] if cur else out
 
 
+def hook_dur(clip):
+    """Seconds the hook stays up: long enough to read (~3 words/s), then out of the way. Editor can override."""
+    if clip.get("hook_dur"):
+        return clip["hook_dur"]
+    return min(3.0, max(1.5, 1 + 0.3 * len(clip.get("hook", "").split())))
+
+
 def build_ass(clip, transcript, w, h, style=None, safe="TikTok"):
     st = {**DEFAULT_STYLE, **(style or {})}
     z = SAFE_ZONES[safe if h > w else "none"]
@@ -65,7 +72,8 @@ def build_ass(clip, transcript, w, h, style=None, safe="TikTok"):
             text = " ".join(f"{{\\c{hi}&\\fscx108\\fscy108}}{_esc(x['w'])}{{\\r}}" if x is word else _esc(x["w"]) for x in line)
             events.append(f"Dialogue: 0,{_t(start)},{_t(end)},Sub,,0,0,0,,{text}")
     if clip.get("hook"):
-        events.insert(0, f"Dialogue: 1,{_t(0)},{_t(s1 - s0)},Hook,,0,0,0,,{_esc(clip['hook'])}")
+        end = min(hook_dur(clip), s1 - s0)
+        events.insert(0, f"Dialogue: 1,{_t(0)},{_t(end)},Hook,,0,0,0,,{{\\fad(0,300)}}{_esc(clip['hook'])}")
 
     return f"""[Script Info]
 ScriptType: v4.00+

@@ -69,7 +69,8 @@ def render(src, clip, transcript, out_path, fmt="9x16", style=None, safe="TikTok
         graph = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,{tail}[vout]"
     run_ffmpeg([*enc["pre"], "-ss", f"{clip['start']:.3f}", "-t", f"{dur:.3f}", "-i", str(Path(src).resolve()),
                 "-filter_complex", graph, "-map", "[vout]", "-map", "0:a?", *enc["args"],
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part.name],
+                # short fades so the cut never clicks
+                "-af", f"afade=t=in:d=0.05,afade=t=out:st={max(0, dur - 0.2):.3f}:d=0.2", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part.name],
                dur, on_frac, cwd=out_path.parent)
     os.replace(part, out_path)
     return out_path

@@ -22,7 +22,7 @@ SCHEMA = {
 SYSTEM = """You are a senior short-form video editor for podcasts (TikTok, Reels, Shorts).
 From a timestamped transcript you pick self-contained moments that hook in the first 3 seconds,
 make sense without context, and end on a payoff (punchline, insight, strong opinion, story ending).
-Never cut mid-sentence. Write title, hook (max 8 words, shown on screen), caption and 3-6 hashtags
+Never cut mid-sentence. Write title, hook (max 6 words, shown on screen for 2 seconds), caption and 3-6 hashtags
 in the same language as the transcript (Indonesian, Sundanese or English)."""
 
 
@@ -50,25 +50,42 @@ def ask_claude(prompt, model="sonnet", timeout=600):
     return out["structured_output"]["clips"]
 
 
+PAUSE = 0.6  # a silence this long counts as a sentence end (Indonesian transcripts have little punctuation)
+
+
+def _ends(transcript):
+    """Flat word list and the indexes where a clip may end: punctuation, segment end or a pause."""
+    words, seg_ends = [], set()
+    for s in transcript["segments"]:
+        words += s["words"]
+        if s["words"]:
+            seg_ends.add(len(words) - 1)
+    ok = {i for i, w in enumerate(words)
+          if i in seg_ends or w["w"].rstrip()[-1:] in ".?!…"
+          or (i + 1 < len(words) and words[i + 1]["start"] - w["end"] >= PAUSE)}
+    return words, ok
+
+
 def clean(raw, transcript, n, min_len, max_len):
-    """Snap Claude's times to word boundaries, enforce length, drop overlaps, best n by score."""
-    words = [w for s in transcript["segments"] for w in s["words"]]
+    """Snap Claude's times to sentence ends, enforce length, drop overlaps, best n by score."""
+    words, ok = _ends(transcript)
     if not words:
         return []
     dur = transcript["duration"]
     out = []
     for c in sorted(raw, key=lambda c: -c["score"]):
-        first = min(words, key=lambda w: abs(w["start"] - c["start"]))
-        ends = [w for w in words if w["end"] > first["start"]]
-        if not ends:
+        i0 = min(range(len(words)), key=lambda i: abs(words[i]["start"] - c["start"]))
+        first = words[i0]
+        fits = [i for i in range(i0, len(words)) if words[i]["end"] - first["start"] <= max_len]
+        if not fits:
             continue
-        last = min(ends, key=lambda w: abs(w["end"] - c["end"]))
-        if last["end"] - first["start"] > max_len:  # too long: last word that still fits
-            fit = [w for w in ends if w["end"] - first["start"] <= max_len]
-            if not fit:
-                continue
-            last = fit[-1]
-        start, end = max(0.0, first["start"] - 0.15), min(dur, last["end"] + 0.35)  # breathing room
+        good = [i for i in fits if i in ok and words[i]["end"] - first["start"] >= min_len * 0.8]
+        # shortcut: no sentence end in range → nearest word, may cut mid-sentence
+        i1 = min(good or fits, key=lambda i: abs(words[i]["end"] - c["end"]))
+        last = words[i1]
+        nxt = words[i1 + 1]["start"] - 0.05 if i1 + 1 < len(words) else dur
+        # breathing room, but never into the next word
+        start, end = max(0.0, first["start"] - 0.15), min(dur, max(last["end"], min(last["end"] + 0.35, nxt)))
         if end - start < min_len * 0.8:
             continue
         if any(start < o["end"] and o["start"] < end for o in out):

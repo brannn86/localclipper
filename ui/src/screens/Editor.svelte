@@ -13,6 +13,9 @@
   let platform = $state('TikTok')
   let playing = $state(false)
   let now = $state(0) // seconds from clip start
+  // same rule as subs.hook_dur: ~3 words/s, 1.5-3 s
+  const autoHook = $derived(Math.min(3, Math.max(1.5, 1 + 0.3 * (clip?.hook ?? "").split(/\s+/).filter(Boolean).length)))
+  const hookDur = $derived(clip?.hook_dur || autoHook)
   let editing = $state(null) // original start key of the word being edited
   let error = $state(null)
   let video = $state(), canvas = $state()
@@ -218,7 +221,7 @@
         <canvas bind:this={canvas} width={format === '16x9' ? 640 : 360} height={format === '16x9' ? 360 : 640}></canvas>
         {#if !p.media}<div class="novideo muted small">Video preview appears in the desktop app</div>{/if}
 
-        {#if clip.hook}<div class="hook" style="top:{(format === '9x16' ? sz.top : 5) + 4}%">{clip.hook}</div>{/if}
+        {#if clip.hook && now < hookDur}<div class="hook" style="top:{(format === '9x16' ? sz.top : 5) + 4}%">{clip.hook}</div>{/if}
         {#if line}
           <div class="subs" style={format === '9x16' ? `bottom:${Math.max(32, sz.bottom + 2)}%; left:${sz.left}%; right:${sz.right}%` : 'bottom:8%'}>
             {#each line as w}<span class:hl={w === curWord}>{w.w.toUpperCase()}</span>{' '}{/each}
@@ -304,6 +307,8 @@
       {:else if tab === 'Text'}
         <label>Title<input bind:value={clip.title} /></label>
         <label>Hook (on screen, top)<input bind:value={clip.hook} /></label>
+        <label>Hook seconds on screen <span class="muted">(empty = auto, {autoHook.toFixed(1)}s)</span>
+          <input type="number" min="0.5" max="10" step="0.5" value={clip.hook_dur ?? ''} oninput={(e) => (clip.hook_dur = +e.target.value || null)} /></label>
         <label>Caption<textarea bind:value={clip.caption}></textarea></label>
         <label>Hashtags<input value={clip.hashtags.join(' ')} onchange={(e) => (clip.hashtags = e.target.value.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)))} /></label>
         <button class="sm" onclick={() => navigator.clipboard?.writeText(`${clip.title}\n\n${clip.caption}\n\n${clip.hashtags.join(' ')}`)}>Copy title + caption + hashtags</button>
