@@ -1,0 +1,41 @@
+# LocalClipper
+
+Local podcast → short clips tool. See [PLAN.md](PLAN.md).
+
+Status: pipeline, face tracking, UI and clip editor work. Brand kits (logo, fonts, intro/outro) are next.
+
+## Setup (each machine)
+
+Needs: `uv`, `ffmpeg` on PATH, Node (for the UI), and Claude Code logged in (`claude` once).
+
+```sh
+uv sync                    # Mac / laptops
+uv sync --extra cuda       # NVIDIA desktop (installs cuBLAS + cuDNN)
+uv run python -m clipper.hw   # smoke test: shows whisper device + video encoder
+```
+
+## Pipeline (command line)
+
+```sh
+uv run python -m clipper.cli video.mp4 --clips 8 --min 30 --max 60 --lang id
+uv run python -m clipper.cli "https://youtube.com/watch?v=..." --model large-v3-turbo --formats 9x16,16x9
+uv run python -m clipper.cli --resume ~/LocalClipper/projects/<folder>   # continue after a crash
+```
+
+Projects live in `~/LocalClipper/projects/` (override with `LOCALCLIPPER_HOME`). Every step's
+output is kept, so re-running skips finished steps. Delete `clips.json` to re-pick, or a file in
+`out/` to re-render it.
+
+## Desktop app
+
+```sh
+cd ui && npm install && npm run build && cd ..
+uv run app.py          # desktop window
+cd ui && npm run dev   # browser with hot reload
+```
+
+## Tests
+
+```sh
+uv run pytest -q
+```

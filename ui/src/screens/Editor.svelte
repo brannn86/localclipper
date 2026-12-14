@@ -1,0 +1,377 @@
+<script>
+  import { onMount } from 'svelte'
+  import { api, resetJob, fmtTime } from '../api.svelte.js'
+  import { safeZones } from '../mock.js'
+  let { go, ctx } = $props()
+
+  let p = $state(null)
+  let clip = $state(null)
+  let saved = $state('')
+  let tab = $state('Subtitles')
+  let format = $state('9x16')
+  let showSafe = $state(true)
+  let platform = $state('TikTok')
+  let playing = $state(false)
+  let now = $state(0) // seconds from clip start
+  let editing = $state(null) // original start key of the word being edited
+  let error = $state(null)
+  let video = $state(), canvas = $state()
+
+  // svelte-ignore state_referenced_locally (App remounts screens when ctx changes)
+  api('project', ctx.pid).then((r) => {
+    p = r
+    clip = structuredClone(r.clips.find((c) => c.id === ctx.clipId) ?? r.clips[0])
+    clip.word_edits ??= {}
+    clip.framing ??= [{ start: 0, end: clip.end - clip.start, mode: 'face', x: 0.5, faces: [] }]
+    saved = JSON.stringify(clip)
+    format = r.project.settings.formats?.[0] ?? '9x16'
+    platform = r.project.settings.safe ?? 'TikTok'
+  })
+
+  const dirty = $derived(clip && JSON.stringify(clip) !== saved)
+  // Linux: VP9 preview of the clip ±20 s (Qt web view can't play H.264); elsewhere the source itself
+  const vsrc = $derived(!p || !clip ? null : clip.preview
+    ? { url: `${p.media}/${clip.preview.file}`, off: clip.preview.start, lo: clip.preview.start, hi: clip.preview.end }
+    : p.source_file ? { url: `${p.media}/${p.source_file}`, off: 0, lo: 0, hi: p.transcript?.duration ?? p.project.duration ?? Infinity } : null)
+  const dur = $derived(clip ? clip.end - clip.start : 0)
+  const key = (w) => w.start.toFixed(2) // matches Python f"{start:.2f}" in subs.py
+
+  // Words inside the clip with edits applied (same rule as subs.build_ass)
+  const allWords = $derived(p?.transcript?.segments.flatMap((s) => s.words) ?? [])
+  const words = $derived(clip ? allWords.filter((w) => w.start >= clip.start - 0.05 && w.end <= clip.end + 0.05)
+    .map((w) => ({ ...w, ...clip.word_edits[key(w)], key: key(w) })) : [])
+  const shown = $derived(words.filter((w) => w.w))
+
+  // Same grouping as subs.lines: max 4 words, break on pauses and sentence ends
+  const lines = $derived.by(() => {
+    const out = []
+    let cur = []
+    for (const w of shown) {
+      if (cur.length && (cur.length >= 4 || w.start - cur.at(-1).end > 0.6 || /[.?!]$/.test(cur.at(-1).w))) { out.push(cur); cur = [] }
+      cur.push(w)
+    }
+    if (cur.length) out.push(cur)
+    return out
+  })
+  const abs = $derived(clip ? clip.start + now : 0)
+  const line = $derived(lines.find((l) => abs >= l[0].start && abs < (l.at(-1).end + 0.25)) ?? null)
+  const curWord = $derived(line?.findLast((w) => abs >= w.start))
+  const seg = $derived(clip?.framing.find((s) => now >= s.start && now < s.end) ?? clip?.framing.at(-1))
+  const sz = $derived(safeZones[platform])
+
+  // --- preview drawing (mirrors render.py crop math) ---------------------------
+  function crop(sw, sh, cx, aspect, maxH) {
+    const ch = Math.min(sh, maxH ?? sh, sw / aspect), cw = ch * aspect
+    return [Math.min(Math.max(0, cx * sw - cw / 2), sw - cw), (sh - ch) * 0.35, cw, ch]
+  }
+  function draw() {
+    const g = canvas?.getContext('2d')
+    if (!g || !video || video.readyState < 2) return
+    const W = canvas.width, H = canvas.height, sw = video.videoWidth, sh = video.videoHeight
+    g.filter = 'none'
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H)
+    if (format === '16x9') {
+      const s = Math.min(W / sw, H / sh)
+      g.drawImage(video, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s)
+    } else if (seg?.mode === 'face') {
+      g.drawImage(video, ...crop(sw, sh, seg.x, W / H), 0, 0, W, H)
+    } else if (seg?.mode === 'split') {
+      const hh = H / 2, half = Math.min(sh, (sw / 2) * hh / W)
+      g.drawImage(video, ...crop(sw, sh, seg.x, W / hh, half), 0, 0, W, hh)
+      g.drawImage(video, ...crop(sw, sh, seg.x2, W / hh, half), 0, hh, W, hh)
+    } else {
+      g.filter = 'blur(12px)'
+      const c = Math.max(W / sw, H / sh)
+      g.drawImage(video, (W - sw * c) / 2, (H - sh * c) / 2, sw * c, sh * c)
+      g.filter = 'none'
+      const fh = sh * W / sw
+      g.drawImage(video, 0, (H - fh) / 2, W, fh)
+    }
+  }
+
+  onMount(() => {
+    let raf
+    const loop = () => {
+      if (video && clip) {
+        if (video.currentTime + vsrc.off >= clip.end) { video.currentTime = clip.start - vsrc.off; if (!video.paused) video.play() }
+        now = Math.max(0, video.currentTime + vsrc.off - clip.start)
+      }
+      draw()
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  })
+
+  function seek(rel) {
+    now = Math.min(Math.max(0, rel), dur)
+    if (video) video.currentTime = clip.start - vsrc.off + now
+  }
+  function toggle() {
+    if (!video) return
+    if (video.paused) { if (now >= dur - 0.05) seek(0); video.play(); playing = true } else { video.pause(); playing = false }
+  }
+
+  // --- edits ---------------------------------------------------------------------
+  function setTrim(newStart, newEnd) {
+    // stay inside the playable range (the preview covers the clip ±20 s; save & render to extend it)
+    newStart = Math.max(vsrc?.lo ?? 0, Math.min(newStart, newEnd - 1))
+    newEnd = Math.min(vsrc?.hi ?? Infinity, Math.max(newEnd, newStart + 1))
+    const shift = newStart - clip.start, nd = newEnd - newStart
+    // keep framing on the same source moments: shift, then clip to the new length
+    let f = clip.framing.map((s) => ({ ...s, start: s.start - shift, end: s.end - shift }))
+      .filter((s) => s.end > 0 && s.start < nd).map((s) => ({ ...s, start: Math.max(0, +s.start.toFixed(2)), end: Math.min(nd, +s.end.toFixed(2)) }))
+    if (!f.length) f = [{ ...clip.framing[0], start: 0, end: nd }]
+    f[0].start = 0
+    f.at(-1).end = +nd.toFixed(2)
+    clip.start = +newStart.toFixed(2)
+    clip.end = +newEnd.toFixed(2)
+    clip.framing = f
+    seek(Math.min(now, nd))
+  }
+
+  function editWord(k, field, value) {
+    const orig = words.find((w) => w.key === k)
+    clip.word_edits[k] = { ...clip.word_edits[k], [field]: field === 'w' ? value : +value }
+    if (field === 'w' && value === orig?.w && Object.keys(clip.word_edits[k]).length === 1) delete clip.word_edits[k]
+  }
+
+  function splitSegment() {
+    const i = clip.framing.findIndex((s) => now > s.start + 0.2 && now < s.end - 0.2)
+    if (i < 0) return
+    const s = clip.framing[i], t = +now.toFixed(2)
+    clip.framing.splice(i, 1, { ...s, end: t }, { ...s, start: t })
+  }
+  function mergeNext(i) {
+    const [a, b] = clip.framing.slice(i, i + 2)
+    clip.framing.splice(i, 2, { ...a, end: b.end })
+  }
+
+  async function save(andRender) {
+    error = null
+    try {
+      await api('save_clip', ctx.pid, $state.snapshot(clip))
+      saved = JSON.stringify(clip)
+      if (andRender) {
+        resetJob(ctx.pid)
+        await api('start', ctx.pid)
+        go('Processing')
+      }
+    } catch (e) { error = String(e?.message ?? e) }
+  }
+
+  function onKey(e) {
+    if (e.target.closest('input, textarea, select')) return
+    if (e.code === 'Space') { e.preventDefault(); toggle() }
+    if (e.key === 'ArrowRight') seek(now + 1)
+    if (e.key === 'ArrowLeft') seek(now - 1)
+  }
+
+  const personName = (s, x) => {
+    const i = s.faces?.indexOf(x) ?? -1
+    return i < 0 ? 'Custom' : s.faces.length === 1 ? 'Person' : `Person ${i + 1}${i === 0 ? ' (left)' : i === s.faces.length - 1 ? ' (right)' : ''}`
+  }
+  const segColor = (s) => s.mode === 'split' ? '#5a3f6b' : s.mode === 'wide' ? '#3f6b52' : ['#6b4f3f', '#3f556b', '#6b6a3f', '#3f6b6a'][Math.max(0, s.faces?.indexOf(s.x) ?? 0) % 4]
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+{#if !clip}
+  <p class="muted">Loading…</p>
+{:else}
+<div class="col" style="gap:16px">
+  <div class="spread">
+    <div>
+      <button class="ghost sm" onclick={() => (!dirty || confirm('Leave without saving your changes?')) && go('Review')}>← All clips</button>
+      <h1>Clip {clip.id}: {clip.title}</h1>
+      <p class="muted">{fmtTime(clip.start)} – {fmtTime(clip.end)} · {dur.toFixed(1)}s · score {clip.score}{dirty ? ' · unsaved changes' : ''}</p>
+    </div>
+    <div class="row">
+      <button disabled={!dirty} onclick={() => { clip = JSON.parse(saved) }}>Undo changes</button>
+      <button disabled={!dirty} onclick={() => save(false)}>Save</button>
+      <button class="primary" onclick={() => save(true)}>Save & render</button>
+    </div>
+  </div>
+  {#if error}<div class="err">{error}</div>{/if}
+
+  <div class="editor">
+    <!-- Preview -->
+    <div class="col" style="gap:12px; align-items:center">
+      <div class="row">
+        {#if (p.project.settings.formats ?? []).length > 1}
+          <div class="seg">
+            {#each p.project.settings.formats as f}<button class:on={format === f} onclick={() => (format = f)}>{f.replace('x', ':')}</button>{/each}
+          </div>
+        {/if}
+        {#if format === '9x16'}
+          <label class="row inline"><input type="checkbox" bind:checked={showSafe} /> Safe zone</label>
+          <select bind:value={platform} aria-label="Platform">{#each Object.keys(safeZones) as pl}<option>{pl}</option>{/each}</select>
+        {/if}
+      </div>
+
+      <div class="frame" class:wide={format === '16x9'}>
+        {#if p.media && vsrc}
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video bind:this={video} src="{vsrc.url}#t={clip.start - vsrc.off}" preload="auto" class="hidden-video"
+            onpause={() => (playing = false)} onplay={() => (playing = true)}></video>
+        {/if}
+        <canvas bind:this={canvas} width={format === '16x9' ? 640 : 360} height={format === '16x9' ? 360 : 640}></canvas>
+        {#if !p.media}<div class="novideo muted small">Video preview appears in the desktop app</div>{/if}
+
+        {#if clip.hook}<div class="hook" style="top:{(format === '9x16' ? sz.top : 5) + 4}%">{clip.hook}</div>{/if}
+        {#if line}
+          <div class="subs" style={format === '9x16' ? `bottom:${Math.max(32, sz.bottom + 2)}%; left:${sz.left}%; right:${sz.right}%` : 'bottom:8%'}>
+            {#each line as w}<span class:hl={w === curWord}>{w.w.toUpperCase()}</span>{' '}{/each}
+          </div>
+        {/if}
+        {#if showSafe && format === '9x16'}
+          <div class="safe" style="top:{sz.top}%; bottom:{sz.bottom}%; left:{sz.left}%; right:{sz.right}%"></div>
+        {/if}
+      </div>
+
+      <div class="row">
+        <button onclick={() => seek(0)} aria-label="Back to start">⏮</button>
+        <button class="primary play" onclick={toggle} aria-label={playing ? 'Pause' : 'Play'}>{playing ? '❚❚' : '▶'}</button>
+        <span class="muted small mono">{now.toFixed(1)}s / {dur.toFixed(1)}s</span>
+        <span class="muted small">Space: play/pause · ←/→: 1s</span>
+      </div>
+    </div>
+
+    <!-- Side panel -->
+    <div class="card panel">
+      <div class="seg tabs">
+        {#each ['Subtitles', 'Framing', 'Text', 'Style'] as x}<button class:on={tab === x} onclick={() => (tab = x)}>{x}</button>{/each}
+      </div>
+
+      {#if tab === 'Subtitles'}
+        <p class="muted small">Click a word to fix its text or timing. Empty text removes it.</p>
+        <div class="words">
+          {#each words as w}
+            <button class="chip" class:on={w === curWord || editing === w.key} class:gone={!w.w} class:edited={clip.word_edits[w.key]}
+              onclick={() => { editing = w.key; seek(w.start - clip.start) }}>{w.w || '∅'}</button>
+          {/each}
+        </div>
+        {#if editing}
+          {@const w = words.find((x) => x.key === editing)}
+          {#if w}
+            <div class="card col sub">
+              <label>Word<input value={w.w} oninput={(e) => editWord(w.key, 'w', e.target.value)} /></label>
+              <div class="row">
+                <label class="grow">Start (s)<input type="number" step="0.05" value={w.start.toFixed(2)} onchange={(e) => editWord(w.key, 'start', e.target.value)} /></label>
+                <label class="grow">End (s)<input type="number" step="0.05" value={w.end.toFixed(2)} onchange={(e) => editWord(w.key, 'end', e.target.value)} /></label>
+              </div>
+              <div class="row">
+                <button class="sm" onclick={() => editWord(w.key, 'w', '')}>Remove word</button>
+                <button class="sm" disabled={!clip.word_edits[w.key]} onclick={() => delete clip.word_edits[w.key]}>Reset</button>
+                <button class="sm ghost" onclick={() => (editing = null)}>Done</button>
+              </div>
+            </div>
+          {/if}
+        {/if}
+      {:else if tab === 'Framing'}
+        {#if format === '16x9'}
+          <p class="muted small">Landscape uses the full frame. Framing applies to 9:16.</p>
+        {/if}
+        <p class="muted small">Face tracking picked these. Change any segment, or split one at the playhead.</p>
+        <div class="col" style="gap:8px; max-height:380px; overflow:auto">
+          {#each clip.framing as s, i}
+            <div class="fr card" class:cur={s === seg}>
+              <div class="spread">
+                <button class="ghost sm mono" onclick={() => seek(s.start)}>{s.start.toFixed(1)}–{s.end.toFixed(1)}s</button>
+                {#if i < clip.framing.length - 1}<button class="ghost sm" onclick={() => mergeNext(i)} title="Merge with next">⤓ merge</button>{/if}
+              </div>
+              <div class="seg">
+                {#each ['face', 'split', 'wide'] as m}
+                  <button class:on={s.mode === m} onclick={() => { s.mode = m; s.x ??= s.faces?.[0] ?? 0.5; if (m === 'split') s.x2 ??= s.faces?.[1] ?? Math.min(1, s.x + 0.4) }}>
+                    {m === 'face' ? 'One person' : m === 'split' ? 'Split' : 'Wide'}
+                  </button>
+                {/each}
+              </div>
+              {#if s.mode === 'face' || s.mode === 'split'}
+                <div class="row wrap">
+                  {#each s.faces ?? [] as x}
+                    <button class="chip" class:on={s.x === x || (s.mode === 'split' && s.x2 === x)}
+                      onclick={() => { if (s.mode === 'face') s.x = x; else { s.x2 = s.x; s.x = x } }}>{personName(s, x)}</button>
+                  {/each}
+                </div>
+                <label>{s.mode === 'split' ? 'Top' : 'Position'}<input type="range" min="0" max="1" step="0.01" bind:value={s.x} /></label>
+                {#if s.mode === 'split'}<label>Bottom<input type="range" min="0" max="1" step="0.01" bind:value={s.x2} /></label>{/if}
+              {/if}
+            </div>
+          {/each}
+        </div>
+        <button class="sm" onclick={splitSegment}>✂ Split segment at playhead</button>
+      {:else if tab === 'Text'}
+        <label>Title<input bind:value={clip.title} /></label>
+        <label>Hook (on screen, top)<input bind:value={clip.hook} /></label>
+        <label>Caption<textarea bind:value={clip.caption}></textarea></label>
+        <label>Hashtags<input value={clip.hashtags.join(' ')} onchange={(e) => (clip.hashtags = e.target.value.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)))} /></label>
+        <button class="sm" onclick={() => navigator.clipboard?.writeText(`${clip.title}\n\n${clip.caption}\n\n${clip.hashtags.join(' ')}`)}>Copy title + caption + hashtags</button>
+        {#if clip.reason}<p class="muted small">Why Claude picked it: {clip.reason}</p>{/if}
+      {:else}
+        <p class="muted small">Subtitle font, colors, logo, intro and outro come from the brand kit (next batch).</p>
+      {/if}
+    </div>
+  </div>
+
+  <!-- Timeline -->
+  <div class="card col" style="gap:8px">
+    <div class="track" role="slider" tabindex="0" aria-label="Playhead" aria-valuenow={Math.round(now)} aria-valuemin="0" aria-valuemax={Math.round(dur)}
+      onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur) }}
+      onkeydown={(e) => { if (e.key === 'ArrowRight') seek(now + 1); if (e.key === 'ArrowLeft') seek(now - 1) }}>
+      {#each clip.framing as s}
+        <div class="fseg" style="left:{(s.start / dur) * 100}%; width:{((s.end - s.start) / dur) * 100}%; background:{segColor(s)}">
+          {s.mode === 'face' ? personName(s, s.x) : s.mode}
+        </div>
+      {/each}
+      <div class="head" style="left:{(now / dur) * 100}%"></div>
+    </div>
+    <div class="row trim">
+      <span class="muted small">Trim</span>
+      <button class="sm" onclick={() => setTrim(clip.start - 1, clip.end)}>Start −1s</button>
+      <button class="sm" onclick={() => setTrim(clip.start + 1, clip.end)}>Start +1s</button>
+      <button class="sm" onclick={() => setTrim(clip.start + now, clip.end)}>Start at playhead</button>
+      <span class="grow"></span>
+      <button class="sm" onclick={() => setTrim(clip.start, clip.start + now)}>End at playhead</button>
+      <button class="sm" onclick={() => setTrim(clip.start, clip.end - 1)}>End −1s</button>
+      <button class="sm" onclick={() => setTrim(clip.start, clip.end + 1)}>End +1s</button>
+    </div>
+  </div>
+</div>
+{/if}
+
+<style>
+  .editor { display: grid; grid-template-columns: 1fr 380px; gap: 16px; align-items: start; }
+  .inline { flex-direction: row; gap: 6px; color: var(--text); }
+  .mono { font-variant-numeric: tabular-nums; }
+  .play { width: 48px; }
+  .wrap { flex-wrap: wrap; gap: 6px; }
+
+  .frame { position: relative; height: 600px; aspect-ratio: 9/16; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); container-type: size; }
+  .frame.wide { height: auto; width: 100%; max-width: 760px; aspect-ratio: 16/9; }
+  .frame canvas { width: 100%; height: 100%; display: block; }
+  .hidden-video { display: none; }
+  .novideo { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; }
+  .hook { position: absolute; left: 10%; right: 14%; text-align: center; font-weight: 800; font-size: 4.2cqw; background: #fff; color: #111; padding: 1.5cqw; border-radius: 6px; }
+  .wide .hook { left: 25%; right: 25%; font-size: 2.4cqw; }
+  .subs { position: absolute; text-align: center; font-weight: 900; font-size: 7cqw; color: #fff; text-shadow: 0 0 4px #000, 2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000; line-height: 1.15; }
+  .wide .subs { left: 10%; right: 10%; font-size: 4.2cqw; }
+  .subs .hl { color: var(--accent); display: inline-block; transform: scale(1.08); }
+  .safe { position: absolute; border: 2px dashed #3ecf8e; pointer-events: none; }
+
+  .panel { display: flex; flex-direction: column; gap: 12px; }
+  .tabs { width: 100%; }
+  .tabs button { flex: 1; }
+  .words { display: flex; flex-wrap: wrap; gap: 6px; max-height: 300px; overflow: auto; }
+  .words .chip { cursor: pointer; }
+  .chip.gone { opacity: .4; text-decoration: line-through; }
+  .chip.edited { border-style: dashed; }
+  .sub { background: var(--bg); padding: 12px; }
+  .fr { padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); }
+  .fr.cur { border-color: var(--accent); }
+
+  .track { position: relative; height: 40px; background: var(--bg); border-radius: 6px; cursor: pointer; overflow: hidden; }
+  .fseg { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; font-size: 11px; padding: 0 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; border-left: 2px solid var(--bg); }
+  .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+  .trim { flex-wrap: wrap; gap: 8px; }
+</style>

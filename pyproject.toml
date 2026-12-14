@@ -1,0 +1,25 @@
+[project]
+name = "localclipper"
+version = "0.0.1"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "pywebview>=5",
+  "pywebview[qt]>=5; sys_platform == 'linux'",  # Linux needs a webview backend; Win/Mac use the OS one
+  "yt-dlp",
+  "faster-whisper>=1.1",
+  "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "opencv-python-headless>=5.1.0.95",
+]
+
+[project.optional-dependencies]
+# NVIDIA machines only: `uv sync --extra cuda`
+cuda = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

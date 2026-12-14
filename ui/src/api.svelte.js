@@ -1,0 +1,44 @@
+// Bridge to the Python API (app.py). Outside pywebview (npm run dev) it serves sample data.
+import { sample } from './mock.js'
+
+export const preview = $state({ on: false })
+
+const ready = new Promise((resolve) => {
+  if (window.pywebview?.api) return resolve()
+  window.addEventListener('pywebviewready', () => resolve(), { once: true })
+  setTimeout(resolve, 1500) // not inside pywebview: fall back to sample data
+})
+
+const fake = {
+  info: () => sample.info,
+  list_projects: () => sample.projects,
+  project: () => structuredClone(sample.project),
+  choose_video: () => '/home/me/Videos/podcast.mp4',
+  create_project: () => 'demo',
+}
+
+export async function api(name, ...args) {
+  await ready
+  if (window.pywebview?.api) return window.pywebview.api[name](...args)
+  preview.on = true
+  return fake[name]?.(...args) ?? null
+}
+
+// Live job progress pushed from Python via window.__progress(u)
+export const job = $state({ pid: null, pct: 0, label: '', step: null, step_pct: null, eta: null, error: null, done: false, cancelled: false })
+
+window.__progress = (u) => {
+  if (u.pid !== job.pid) Object.assign(job, { pid: u.pid, pct: 0, error: null, done: false, cancelled: false })
+  Object.assign(job, u)
+}
+
+export function resetJob(pid) {
+  Object.assign(job, { pid, pct: 0, label: 'Starting…', step: null, step_pct: null, eta: null, error: null, done: false, cancelled: false })
+}
+
+export const fmtTime = (s) => {
+  if (s == null) return ''
+  s = Math.round(s)
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
+  return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(sec).padStart(2, '0')}`
+}

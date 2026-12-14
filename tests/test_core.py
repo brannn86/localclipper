@@ -1,0 +1,69 @@
+from clipper import pick, subs
+from clipper.progress import Progress
+
+
+def _transcript(n=200, step=0.5):
+    words = [{"w": f"w{i}", "start": i * step, "end": i * step + 0.4, "p": 1} for i in range(n)]
+    return {"lang": "id", "duration": n * step, "segments": [{"start": 0, "end": n * step, "text": "", "words": words}]}
+
+
+def _c(start, end, score):
+    return {"start": start, "end": end, "score": score, "reason": "", "title": "t", "hook": "h", "caption": "", "hashtags": ["a"]}
+
+
+def test_clean_snaps_clamps_and_drops_overlaps():
+    t = _transcript()
+    raw = [_c(10.1, 30.2, 90), _c(20, 40, 80), _c(50, 95, 70), _c(60, 61, 99)]
+    out = pick.clean(raw, t, n=5, min_len=15, max_len=30)
+    assert [c["score"] for c in out] == [90, 70]  # 99 too short, 80 overlaps 90
+    a, b = out
+    assert a["start"] == 9.85 and a["id"] == 1 and a["hashtags"] == ["#a"]
+    assert b["end"] - b["start"] <= 30 + 0.5  # clamped to max_len (+ breathing room)
+
+
+def test_lines_break_on_count_pause_and_sentence_end():
+    w = lambda s, t, e: {"w": s, "start": t, "end": e}
+    words = [w("a", 0, .2), w("b.", .3, .5), w("c", .6, .8), w("d", 2.0, 2.2), w("e", 2.3, 2.5), w("f", 2.6, 2.8)]
+    assert [[x["w"] for x in l] for l in subs.lines(words, 2)] == [["a", "b."], ["c"], ["d", "e"], ["f"]]
+
+
+def test_ass_highlights_each_word_once():
+    t = _transcript(20)
+    ass = subs.build_ass({"start": 1.0, "end": 6.0, "hook": "Hi {x}"}, t, 1080, 1920)
+    dialogue = [l for l in ass.splitlines() if l.startswith("Dialogue: 0")]
+    assert len(dialogue) == 10 and all(l.count("\\fscx108") == 1 for l in dialogue)
+    assert "Hi (x)" in ass and "0:00:00.00" in dialogue[0]
+
+
+def test_progress_weighted():
+    seen = []
+    p = Progress(["transcribe", "render"], seen.append)
+    p.update("transcribe", 1, "x")
+    assert seen[-1]["pct"] == round(100 * 42 / 72, 1)
+    p.update("render", None, "y")  # indeterminate keeps previous value
+    assert seen[-1]["step_pct"] is None and seen[-1]["pct"] == round(100 * 42 / 72, 1)
+
+
+def test_ass_applies_word_edits():
+    t = _transcript(20)
+    clip = {"start": 1.0, "end": 3.0, "word_edits": {"1.00": {"w": "HELLO"}, "1.50": {"w": ""}}}
+    ass = subs.build_ass(clip, t, 1080, 1920)
+    assert "HELLO" in ass and "W3" not in ass and "W4" in ass
+
+
+def test_ass_lines_never_overlap():
+    t = _transcript(40, step=0.3)  # tight speech: linger would collide with next line
+    ass = subs.build_ass({"start": 0, "end": 12}, t, 1080, 1920)
+    ev = [l.split(",")[1:3] for l in ass.splitlines() if l.startswith("Dialogue: 0")]
+    secs = lambda s: sum(float(x) * m for x, m in zip(s.split(":"), (3600, 60, 1)))
+    assert all(secs(ev[i][1]) <= secs(ev[i + 1][0]) + 1e-6 for i in range(len(ev) - 1))
+
+
+def test_progress_skip_and_unknown_step():
+    seen = []
+    p = Progress(["preview", "render"], seen.append)
+    p.update("preview", 1, "x")
+    p.skip("render")
+    assert seen[-1]["pct"] == round(100 * 8 / 38, 1)  # before skip
+    p.update("render", 1, "Done")  # skipped/unknown steps are ignored, not a crash
+    assert seen[-1]["pct"] == 100
