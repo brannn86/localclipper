@@ -19,12 +19,28 @@
   let editing = $state(null) // original start key of the word being edited
   let error = $state(null)
   let video = $state(), canvas = $state()
+  let lib = $state({ files: {}, url: '' })
+  api('sfx_library').then((r) => (lib = r))
+  const sfxUrl = (name) => lib.files[name] && `${lib.url}/${lib.files[name].split('/').map(encodeURIComponent).join('/')}`
+  // shortcut: preview volume ignores the render's leveling (effects sound as loud as their files)
+  function playSfx(e) {
+    const u = sfxUrl(e.name)
+    if (!u) return
+    const a = new Audio(u)
+    a.volume = Math.min(1, 10 ** ((e.vol ?? 0) / 20))
+    a.play().catch(() => {})
+  }
+  function addSfx() {
+    clip.sfx = [...clip.sfx, { at: +(clip.start + now).toFixed(2), name: Object.keys(lib.files)[0], vol: 0 }].sort((a, b) => a.at - b.at)
+  }
+  const wordBefore = (at) => allWords.findLast((w) => w.end <= at + 0.01)?.w ?? ''
 
   // svelte-ignore state_referenced_locally (App remounts screens when ctx changes)
   api('project', ctx.pid).then((r) => {
     p = r
     clip = structuredClone(r.clips.find((c) => c.id === ctx.clipId) ?? r.clips[0])
     clip.word_edits ??= {}
+    clip.sfx ??= [] // null = Claude hasn't added effects yet; editing takes over
     clip.framing ??= [{ start: 0, end: clip.end - clip.start, mode: 'face', x: 0.5, faces: [] }]
     saved = JSON.stringify(clip)
     format = r.project.settings.formats?.[0] ?? '9x16'
@@ -97,7 +113,11 @@
     const loop = () => {
       if (video && clip) {
         if (video.currentTime + vsrc.off >= clip.end) { video.currentTime = clip.start - vsrc.off; if (!video.paused) video.play() }
+        const prev = now
         now = Math.max(0, video.currentTime + vsrc.off - clip.start)
+        // fire effects the playhead just passed (not on seeks)
+        if (!video.paused && now > prev && now - prev < 0.5)
+          for (const e of clip.sfx) if (e.at - clip.start > prev && e.at - clip.start <= now) playSfx(e)
       }
       draw()
       raf = requestAnimationFrame(loop)
@@ -243,7 +263,7 @@
     <!-- Side panel -->
     <div class="card panel">
       <div class="seg tabs">
-        {#each ['Subtitles', 'Framing', 'Text', 'Style'] as x}<button class:on={tab === x} onclick={() => (tab = x)}>{x}</button>{/each}
+        {#each ['Subtitles', 'Framing', 'Text', 'Sound', 'Style'] as x}<button class:on={tab === x} onclick={() => (tab = x)}>{x}</button>{/each}
       </div>
 
       {#if tab === 'Subtitles'}
@@ -313,6 +333,35 @@
         <label>Hashtags<input value={clip.hashtags.join(' ')} onchange={(e) => (clip.hashtags = e.target.value.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)))} /></label>
         <button class="sm" onclick={() => navigator.clipboard?.writeText(`${clip.title}\n\n${clip.caption}\n\n${clip.hashtags.join(' ')}`)}>Copy title + caption + hashtags</button>
         {#if clip.reason}<p class="muted small">Why Claude picked it: {clip.reason}</p>{/if}
+      {:else if tab === 'Sound'}
+        <p class="muted small">Effects play right after the word shown. Playing the clip plays them too.</p>
+        {#if !Object.keys(lib.files).length}
+          <p class="muted small">No sound effects found. Put audio files in <span class="mono">{lib.folder}</span>, named after what they sound like (e.g. "vine boom.mp3").</p>
+        {/if}
+        {#each clip.sfx as e, i}
+          {@const t = e.at - clip.start}
+          <div class="sfx" class:out={t < 0 || t >= dur}>
+            <div class="row">
+              <button class="sm ghost mono" onclick={() => seek(t - 1)} title="Jump to 1s before">{t.toFixed(1)}s</button>
+              <span class="muted small grow">after "{wordBefore(e.at)}"{t < 0 || t >= dur ? ' · outside the clip, skipped' : ''}</span>
+              <button class="sm" onclick={() => playSfx(e)} aria-label="Play effect">▶</button>
+              <button class="sm ghost" onclick={() => clip.sfx.splice(i, 1)} aria-label="Remove effect">✕</button>
+            </div>
+            <div class="row">
+              <select bind:value={e.name} aria-label="Effect">
+                {#if !lib.files[e.name]}<option value={e.name}>{e.name} (missing)</option>{/if}
+                {#each Object.keys(lib.files) as n}<option value={n}>{n}</option>{/each}
+              </select>
+              <label class="row inline grow small">Volume<input type="range" min="-12" max="6" step="1" bind:value={e.vol} /> {e.vol > 0 ? '+' : ''}{e.vol} dB</label>
+            </div>
+            <div class="row">
+              <button class="sm" onclick={() => (e.at = +(e.at - 0.1).toFixed(2))}>−0.1s</button>
+              <button class="sm" onclick={() => (e.at = +(e.at + 0.1).toFixed(2))}>+0.1s</button>
+              <button class="sm" onclick={() => (e.at = +(clip.start + now).toFixed(2))}>Move to playhead</button>
+            </div>
+          </div>
+        {/each}
+        <button class="sm" disabled={!Object.keys(lib.files).length} onclick={addSfx}>+ Add effect at playhead</button>
       {:else}
         <p class="muted small">Subtitle font, colors, logo, intro and outro come from the brand kit (next batch).</p>
       {/if}
@@ -329,6 +378,7 @@
           {s.mode === 'face' ? personName(s, s.x) : s.mode}
         </div>
       {/each}
+      {#each clip.sfx as e}<div class="sfxmark" style="left:{((e.at - clip.start) / dur) * 100}%" title={e.name}></div>{/each}
       <div class="head" style="left:{(now / dur) * 100}%"></div>
     </div>
     <div class="row trim">
@@ -375,6 +425,9 @@
   .fr { padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); }
   .fr.cur { border-color: var(--accent); }
 
+  .sfx { border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .sfx.out { opacity: 0.5; }
+  .sfxmark { position: absolute; top: 0; width: 2px; height: 10px; background: #ffcc33; z-index: 1; pointer-events: none; }
   .track { position: relative; height: 40px; background: var(--bg); border-radius: 6px; cursor: pointer; overflow: hidden; }
   .fseg { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; font-size: 11px; padding: 0 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; border-left: 2px solid var(--bg); }
   .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }

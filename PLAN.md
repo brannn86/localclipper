@@ -168,6 +168,10 @@ ui/                   # Svelte app
 5b. **Claude instructions** ✅ — optional instructions box + presets (built-in and your own, in
    `~/LocalClipper/presets.json`), Claude model dropdown (sonnet default / opus / haiku), and
    "Re-pick with Claude" on the Review screen (keeps transcript, replaces clips/edits/renders).
+5c. **Clip finishing** ✅ — clips end on sentence ends with audio fades; hook shows ~2 s then fades.
+   Second Claude pass ("write") rewrites title/hook/caption/hashtags from each final clip's own words
+   and places sound effects from `~/LocalClipper/sfx/` (file name = description, ≥6 s apart,
+   levelled 3 dB under the voice). Editor Sound tab: move, swap, volume, add, remove.
 6. **Brand kits** — editor, logo/fonts/intro/outro → render; Style tab. ⏳ next
 7. **Polish** — first-run checks, model download progress, ETA learning, yt-dlp update button. ⏳
 

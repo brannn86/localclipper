@@ -13,7 +13,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 import bottle
 import webview
 
-from clipper import hw, pick, pipeline
+from clipper import hw, pick, pipeline, sfx
 
 DIST = Path(__file__).parent / "ui" / "dist" / "index.html"
 PROJECTS = pipeline.ROOT / "projects"
@@ -39,6 +39,7 @@ def start_media_server():
     """Serves project files to <video> with Range support (bottle.static_file), localhost only."""
     app = bottle.Bottle()
     app.route("/media/<path:path>", callback=lambda path: bottle.static_file(path, root=str(PROJECTS)))
+    app.route("/sfx/<path:path>", callback=lambda path: bottle.static_file(path, root=str(sfx.folder())))
 
     class Server(ThreadingMixIn, WSGIServer):
         daemon_threads = True
@@ -65,6 +66,12 @@ class Api:
         s = hw.summary()
         return {**s, "claude": bool(shutil.which("claude")), "ffmpeg": bool(shutil.which("ffmpeg")),
                 "media": self._media, "projects_dir": str(PROJECTS), "running": self._job}
+
+    def sfx_library(self):
+        """Effect names plus the URL to preview them; the editor appends the file's path."""
+        d = sfx.folder()
+        return {"folder": str(d), "url": self._media.rsplit("/media", 1)[0] + "/sfx",
+                "files": {n: p.relative_to(d).as_posix() for n, p in sfx.library().items()}}
 
     def choose_video(self):
         r = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=(

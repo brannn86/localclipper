@@ -27,6 +27,10 @@ Projects live in `~/LocalClipper/projects/` (override with `LOCALCLIPPER_HOME`).
 output is kept, so re-running skips finished steps. Delete `clips.json` to re-pick, or a file in
 `out/` to re-render it.
 
+Sound effects: put audio files in `~/LocalClipper/sfx/` named after what they sound like
+(`vine boom.mp3`, `crowd laugh.wav`; subfolders are fine). Claude places them where they fit; the
+editor's Sound tab adjusts them. Untick "Add sound effects" on the new-project screen to skip.
+
 ## Desktop app
 
 ```sh

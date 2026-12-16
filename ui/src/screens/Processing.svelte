@@ -7,6 +7,7 @@
     { id: 'audio', label: 'Extracting audio' },
     { id: 'transcribe', label: 'Transcribing' },
     { id: 'pick', label: 'Picking moments with Claude' },
+    { id: 'write', label: 'Writing hooks and sound effects with Claude' },
     { id: 'track', label: 'Tracking faces' },
     { id: 'preview', label: 'Making editor previews' },
     { id: 'render', label: 'Rendering clips' },

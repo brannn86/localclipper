@@ -30,11 +30,11 @@ def transcript_text(t):
     return "\n".join(f"[{s['start']:.1f}-{s['end']:.1f}] {s['text']}" for s in t["segments"])
 
 
-def ask_claude(prompt, model="sonnet", timeout=600):
+def ask_claude(prompt, model="sonnet", timeout=600, schema=SCHEMA, system=SYSTEM):
     if not shutil.which("claude"):
         raise RuntimeError("Claude Code CLI not found. Install it and run `claude` once to log in.")
-    cmd = ["claude", "-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
-           "--model", model, "--system-prompt", SYSTEM, "--tools", "", "--no-session-persistence",
+    cmd = ["claude", "-p", "--output-format", "json", "--json-schema", json.dumps(schema),
+           "--model", model, "--system-prompt", system, "--tools", "", "--no-session-persistence",
            # keeps the user's CLAUDE.md, plugins and MCP servers out: ~68k → ~1k tokens of overhead
            "--setting-sources", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
     with tempfile.TemporaryDirectory() as cwd:
@@ -47,7 +47,7 @@ def ask_claude(prompt, model="sonnet", timeout=600):
     if out.get("is_error") or not out.get("structured_output"):
         # usage-limit and login errors arrive here as text in `result`
         raise RuntimeError(f"Claude: {out.get('result') or out.get('subtype')}")
-    return out["structured_output"]["clips"]
+    return out["structured_output"]["clips"]  # both schemas return {"clips": [...]}
 
 
 PAUSE = 0.6  # a silence this long counts as a sentence end (Indonesian transcripts have little punctuation)
@@ -130,4 +130,50 @@ def pick(transcript, n=8, min_len=30, max_len=60, model="sonnet", guide=""):
                       transcript, n, min_len, max_len)
     if not clips:
         raise RuntimeError("Claude returned no usable clips. Try a different length range.")
+    return clips
+
+
+WRITE_SYSTEM = """You are a senior short-form video editor for podcasts (TikTok, Reels, Shorts).
+For each finished clip you get its exact words, numbered. Write everything from what is actually said in
+THAT clip: title, hook (max 6 words, shown on screen for 2 seconds, must match this clip's content),
+caption and 3-6 hashtags, in the same language as the clip (Indonesian, Sundanese or English)."""
+
+SFX_RULES = """
+Also add sound effects from the library below, only where one makes a moment land harder (a punchline, an
+awkward pause, a burn, a fail). Most clips need 0-2; never more than one every 8 seconds; an empty list is fine.
+Each effect plays right after the numbered word. Choose effects whose name fits the moment.
+SOUND EFFECT LIBRARY: """
+
+
+def write(clips, transcript, model="sonnet", guide="", sfx_names=()):
+    """Second pass on the final clips: text written from each clip's real words, plus sound effects.
+
+    Fixes hooks that described a neighbouring moment (the first pass sees the whole transcript at once)."""
+    words = [w for s in transcript["segments"] for w in s["words"]]
+    per = {c["id"]: [w for w in words if c["start"] <= w["start"] < c["end"]] for c in clips}
+    item = {"id": {"type": "integer", "enum": list(per)}, "title": {"type": "string"}, "hook": {"type": "string"},
+            "caption": {"type": "string"}, "hashtags": {"type": "array", "items": {"type": "string"}}}
+    if sfx_names:
+        item["sfx"] = {"type": "array", "items": {"type": "object", "properties": {
+            "word": {"type": "integer"}, "name": {"type": "string", "enum": list(sfx_names)}},
+            "required": ["word", "name"]}}
+    schema = {"type": "object", "required": ["clips"], "properties": {"clips": {"type": "array", "items": {
+        "type": "object", "properties": item, "required": list(item)}}}}
+    prompt = "Write the text for each clip." + (SFX_RULES + ", ".join(sfx_names) if sfx_names else "")
+    if guide.strip():
+        prompt += f"\n\nEDITOR INSTRUCTIONS (follow these for titles, hooks, captions and effects):\n{guide.strip()}"
+    for c in clips:
+        prompt += f"\n\nCLIP {c['id']} ({c['end'] - c['start']:.0f}s):\n" + " ".join(
+            f"{i}:{w['w']}" for i, w in enumerate(per[c["id"]]))
+    by_id = {r["id"]: r for r in ask_claude(prompt, model, schema=schema, system=WRITE_SYSTEM)}
+    from . import sfx
+    for c in clips:
+        r, ws = by_id.get(c["id"]), per[c["id"]]
+        if r:
+            c.update({k: r[k] for k in ("title", "hook", "caption") if r.get(k)})
+            if r.get("hashtags"):
+                c["hashtags"] = [h if h.startswith("#") else f"#{h}" for h in r["hashtags"]]
+        placed = [{"at": round(ws[e["word"]]["end"], 2), "name": e["name"], "vol": 0}
+                  for e in (r or {}).get("sfx", []) if 0 <= e["word"] < len(ws) and e["name"] in sfx_names]
+        c["sfx"] = sfx.thin(placed, c["start"], c["end"])
     return clips

@@ -20,6 +20,9 @@
   let platform = $state('TikTok')
   let guide = $state('')
   let claudeModel = $state('sonnet')
+  let useSfx = $state(true)
+  let sfxCount = $state(0)
+  api('sfx_library').then((r) => (sfxCount = Object.keys(r.files).length))
   let info = $state(null)
   let error = $state(null)
   let starting = $state(false)
@@ -36,7 +39,7 @@
     error = null
     try {
       const formats = [vertical && '9x16', landscape && '16x9'].filter(Boolean)
-      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform, guide, claude_model: claudeModel })
+      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform, guide, claude_model: claudeModel, sfx: useSfx })
       resetJob(pid)
       go('Processing', { pid })
     } catch (e) {
@@ -102,6 +105,8 @@
   <div class="card col">
     <h3>Picking moments</h3>
     <ClaudeGuide bind:guide bind:model={claudeModel} />
+    <label class="row check"><input type="checkbox" bind:checked={useSfx} disabled={!sfxCount} />
+      Add sound effects from my library <span class="muted small">({sfxCount ? `${sfxCount} found` : 'none yet: put files in ~/LocalClipper/sfx'})</span></label>
   </div>
 
   <div class="card col">

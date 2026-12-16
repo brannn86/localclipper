@@ -18,6 +18,7 @@ const fake = {
   presets: () => [{ name: 'Educational', text: 'Pick moments where one clear, practical insight is explained.', builtin: true },
                   { name: 'Funny', text: 'Pick the funniest moments. The punchline must be inside the clip.', builtin: true }],
   claude_models: () => ['sonnet', 'opus', 'haiku'],
+  sfx_library: () => ({ folder: '~/LocalClipper/sfx', url: '', files: { 'vine boom': 'vine boom.mp3', bruh: 'bruh.mp3', 'crowd laugh': 'crowd laugh.mp3' } }),
 }
 
 export async function api(name, ...args) {

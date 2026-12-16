@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from . import hw, subs
+from . import hw, sfx, subs
 from .media import run_ffmpeg
 
 FORMATS = {"9x16": (1080, 1920), "16x9": (1920, 1080)}
@@ -67,10 +67,24 @@ def render(src, clip, transcript, out_path, fmt="9x16", style=None, safe="TikTok
         graph = build_graph(framing, *src_size, w, h, tail)
     else:
         graph = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,{tail}[vout]"
-    run_ffmpeg([*enc["pre"], "-ss", f"{clip['start']:.3f}", "-t", f"{dur:.3f}", "-i", str(Path(src).resolve()),
-                "-filter_complex", graph, "-map", "[vout]", "-map", "0:a?", *enc["args"],
-                # short fades so the cut never clicks
-                "-af", f"afade=t=in:d=0.05,afade=t=out:st={max(0, dur - 0.2):.3f}:d=0.2", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part.name],
+    # short fades so the cut never clicks
+    fades = f"afade=t=in:d=0.05,afade=t=out:st={max(0, dur - 0.2):.3f}:d=0.2"
+    lib = sfx.library()
+    # shortcut: renamed/deleted files are skipped; effects trimmed out of the clip too
+    effects = [e for e in clip.get("sfx") or [] if e["name"] in lib and clip["start"] <= e["at"] < clip["end"]]
+    inputs, audio = [], ["-map", "0:a?", "-af", fades]
+    if effects:
+        voice = sfx.mean_db(str(Path(src).resolve()), None, clip["start"], dur)
+        for k, e in enumerate(effects, 1):
+            inputs += ["-i", str(lib[e["name"]])]
+            ms = max(0, round((e["at"] - clip["start"]) * 1000))
+            graph += f";[{k}:a]volume={sfx.gain(lib[e['name']], voice, e.get('vol', 0)):.1f}dB,adelay={ms}:all=1[s{k}]"
+        labels = "".join(f"[s{k}]" for k in range(1, len(effects) + 1))
+        # normalize=0 keeps the voice at full level; the limiter catches an effect landing on a loud word
+        graph += f";[0:a]{labels}amix=inputs={len(effects) + 1}:duration=first:normalize=0,alimiter=limit=0.95,{fades}[aout]"
+        audio = ["-map", "[aout]"]
+    run_ffmpeg([*enc["pre"], "-ss", f"{clip['start']:.3f}", "-t", f"{dur:.3f}", "-i", str(Path(src).resolve()), *inputs,
+                "-filter_complex", graph, "-map", "[vout]", *audio, *enc["args"], "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part.name],
                dur, on_frac, cwd=out_path.parent)
     os.replace(part, out_path)
     return out_path

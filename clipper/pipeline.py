@@ -9,14 +9,14 @@ import sys
 import time
 from pathlib import Path
 
-from . import media, pick, render, track, transcribe
+from . import media, pick, render, sfx, track, transcribe
 from .progress import Progress
 
 NEEDS_PREVIEW = sys.platform == "linux"  # Linux webview (Qt) can't play H.264: editor uses VP9 previews
 ROOT = Path(os.environ.get("LOCALCLIPPER_HOME", Path.home() / "LocalClipper"))
 
 DEFAULTS = {"clips": 8, "min_len": 30, "max_len": 60, "model": "large-v3-turbo", "lang": None,
-            "formats": ["9x16"], "safe": "TikTok", "claude_model": "sonnet", "guide": "", "force_cpu": False}
+            "formats": ["9x16"], "safe": "TikTok", "claude_model": "sonnet", "guide": "", "sfx": True, "force_cpu": False}
 
 
 def read_json(path):
@@ -65,6 +65,8 @@ def run(d, on_update=print):
 
     steps = [s for s, need in [("download", not src.exists()), ("audio", not have("audio.wav")),
                                ("transcribe", not have("transcript.json")), ("pick", clips is None),
+                               # sfx None = waiting for the write pass (old projects have no key: left alone)
+                               ("write", clips is None or any("sfx" in c and c["sfx"] is None for c in clips)),
                                ("track", "9x16" in st["formats"] and (clips is None or any("framing" not in c for c in clips))),
                                ("preview", NEEDS_PREVIEW), ("render", True)] if need]
     prog = Progress(steps, on_update)
@@ -102,9 +104,18 @@ def run(d, on_update=print):
         clips = pick.pick(transcript, st["clips"], st["min_len"], st["max_len"], st["claude_model"],
                           st.get("guide", ""))  # .get: projects made before instructions existed
         for c in clips:
-            c["selected"] = True
+            c["selected"], c["sfx"] = True, None
         write_json(d / "clips.json", clips)
         prog.update("pick", 1, "Picking moments with Claude")
+
+    if any("sfx" in c and c["sfx"] is None for c in clips):
+        names = list(sfx.library()) if st.get("sfx", True) else []
+        label = "Writing hooks" + (" and adding sound effects" if names else "") + " with Claude"
+        prog.update("write", None, label)
+        pick.write([c for c in clips if "sfx" in c and c["sfx"] is None], transcript,  # updates in place
+                   st["claude_model"], st.get("guide", ""), names)
+        write_json(d / "clips.json", clips)
+        prog.update("write", 1, label)
 
     size = (info["width"], info["height"])
     if "9x16" in st["formats"]:
