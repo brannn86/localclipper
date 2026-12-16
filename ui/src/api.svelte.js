@@ -1,5 +1,7 @@
 // Bridge to the Python API (app.py). Outside pywebview (npm run dev) it serves sample data.
-import { sample } from './mock.js'
+import { sample, kits } from './mock.js'
+
+let fakeKits = structuredClone(kits)
 
 export const preview = $state({ on: false })
 
@@ -18,6 +20,11 @@ const fake = {
   presets: () => [{ name: 'Educational', text: 'Pick moments where one clear, practical insight is explained.', builtin: true },
                   { name: 'Funny', text: 'Pick the funniest moments. The punchline must be inside the clip.', builtin: true }],
   claude_models: () => ['sonnet', 'opus', 'haiku'],
+  kits_list: () => ({ kits: fakeKits, files_url: '' }),
+  kit_save: (k) => { const kit = { ...fakeKits[0], ...k, id: k.id ?? 'kit-' + Date.now() }; fakeKits = [...fakeKits.filter((x) => x.id !== kit.id), kit]; return kit },
+  kit_delete: (id) => { fakeKits = fakeKits.filter((x) => x.id !== id) },
+  kit_choose_file: (id, slot) => ({ ...fakeKits.find((k) => k.id === id), [slot]: slot + '.file' }),
+  kit_clear_file: (id, slot) => ({ ...fakeKits.find((k) => k.id === id), [slot]: null }),
   sfx_library: () => ({ folder: '~/LocalClipper/sfx', url: '', files: { 'vine boom': 'vine boom.mp3', bruh: 'bruh.mp3', 'crowd laugh': 'crowd laugh.mp3' } }),
 }
 

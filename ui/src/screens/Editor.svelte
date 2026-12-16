@@ -21,6 +21,14 @@
   let video = $state(), canvas = $state()
   let lib = $state({ files: {}, url: '' })
   api('sfx_library').then((r) => (lib = r))
+  let allKits = $state([]), kitFiles = $state('')
+  api('kits_list').then((r) => { allKits = r.kits; kitFiles = r.files_url })
+  const kit = $derived(allKits.find((k) => k.id === p?.project.settings.kit) ?? null)
+  const kitUrl = (f) => kit && f && kitFiles && `${kitFiles}/${encodeURIComponent(kit.id)}/${encodeURIComponent(f)}`
+  const on = (k) => !!kit?.[k] && clip?.brand?.[k] !== false
+  const subColor = $derived(kit?.color ?? '#ffffff')
+  const subHl = $derived(clip?.brand?.highlight || kit?.highlight || '#FF6B3D')
+  const subOutline = $derived(kit?.outline ?? '#000000')
   const sfxUrl = (name) => lib.files[name] && `${lib.url}/${lib.files[name].split('/').map(encodeURIComponent).join('/')}`
   // shortcut: preview volume ignores the render's leveling (effects sound as loud as their files)
   function playSfx(e) {
@@ -42,6 +50,7 @@
     clip = structuredClone(r.clips.find((c) => c.id === ctx.clipId) ?? r.clips[0])
     clip.word_edits ??= {}
     clip.sfx ??= [] // null = Claude hasn't added effects yet; editing takes over
+    clip.brand ??= {} // per-clip kit switches: { logo, intro, outro, music: false to turn off, highlight }
     clip.framing ??= [{ start: 0, end: clip.end - clip.start, mode: 'face', x: 0.5, faces: [] }]
     saved = JSON.stringify(clip)
     format = r.project.settings.formats?.[0] ?? '9x16'
@@ -200,6 +209,9 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#if kit?.font_file}
+  {@html `<style>@font-face { font-family: "kit-font"; src: url("${kitUrl(kit.font_file)}"); }</style>`}
+{/if}
 {#if !clip}
   <p class="muted">Loading…</p>
 {:else}
@@ -242,10 +254,14 @@
         <canvas bind:this={canvas} width={format === '16x9' ? 640 : 360} height={format === '16x9' ? 360 : 640}></canvas>
         {#if !p.media}<div class="novideo muted small">Video preview appears in the desktop app</div>{/if}
 
+        {#if on('logo')}
+          {@const z = format === '9x16' ? sz : { top: 5, left: 5, right: 5 }}
+          <img class="logo" src={kitUrl(kit.logo)} alt="" style="top:{z.top}%; {kit.logo_pos === 'top-left' ? `left:${z.left}%` : `right:${z.right}%`}; width:{kit.logo_size * 100}%; opacity:{kit.logo_opacity}" />
+        {/if}
         {#if clip.hook && now < hookDur}<div class="hook" style="top:{(format === '9x16' ? sz.top : 5) + 4}%">{clip.hook}</div>{/if}
         {#if line}
-          <div class="subs" style={format === '9x16' ? `bottom:${Math.max(32, sz.bottom + 2)}%; left:${sz.left}%; right:${sz.right}%` : 'bottom:8%'}>
-            {#each line as w}<span class:hl={w === curWord}>{w.w.toUpperCase()}</span>{' '}{/each}
+          <div class="subs" style="{format === '9x16' ? `bottom:${Math.max(32, sz.bottom + 2)}%; left:${sz.left}%; right:${sz.right}%` : 'bottom:8%'}; color:{subColor}; --o:{subOutline}; --hl:{subHl}{kit?.font_file ? `; font-family:kit-font` : kit ? `; font-family:'${kit.font}'` : ''}">
+            {#each line as w}<span class:hl={w === curWord}>{kit && !kit.uppercase ? w.w : w.w.toUpperCase()}</span>{' '}{/each}
           </div>
         {/if}
         {#if showSafe && format === '9x16'}
@@ -363,8 +379,20 @@
           </div>
         {/each}
         <button class="sm" disabled={!Object.keys(lib.files).length} onclick={addSfx}>+ Add effect at playhead</button>
+      {:else if !kit}
+        <p class="muted small">This project has no brand kit (or its kit was deleted). The kit is chosen when making a new project.</p>
       {:else}
-        <p class="muted small">Subtitle font, colors, logo, intro and outro come from the brand kit (next batch).</p>
+        <p class="muted small">Kit <b>{kit.name}</b>. Switch parts off for this clip only.</p>
+        {#each [['logo', 'Logo'], ['intro', 'Intro (9:16 only)'], ['outro', 'Outro (9:16 only)'], ['music', 'Background music']] as [k, label]}
+          <label class="row inline"><input type="checkbox" disabled={!kit[k]} checked={on(k)}
+            onchange={(e) => { if (e.target.checked) delete clip.brand[k]; else clip.brand[k] = false }} />
+            {label}{kit[k] ? '' : ' (not in kit)'}</label>
+        {/each}
+        <div class="row">
+          <label class="row inline">Highlight color<input type="color" value={subHl} oninput={(e) => (clip.brand.highlight = e.target.value)} /></label>
+          {#if clip.brand.highlight}<button class="sm ghost" onclick={() => delete clip.brand.highlight}>Use kit color</button>{/if}
+        </div>
+        <p class="muted small">The preview shows the logo, font and colors. Intro, outro and music are added when rendering.</p>
       {/if}
     </div>
   </div>
@@ -413,9 +441,10 @@
   .novideo { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; }
   .hook { position: absolute; left: 10%; right: 14%; text-align: center; font-weight: 800; font-size: 4.2cqw; background: #fff; color: #111; padding: 1.5cqw; border-radius: 6px; }
   .wide .hook { left: 25%; right: 25%; font-size: 2.4cqw; }
-  .subs { position: absolute; text-align: center; font-weight: 900; font-size: 7cqw; color: #fff; text-shadow: 0 0 4px #000, 2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000; line-height: 1.15; }
+  .subs { position: absolute; text-align: center; font-weight: 900; font-size: 7cqw; color: #fff; text-shadow: 0 0 4px var(--o), 2px 2px 0 var(--o), -2px -2px 0 var(--o), 2px -2px 0 var(--o), -2px 2px 0 var(--o); line-height: 1.15; }
   .wide .subs { left: 10%; right: 10%; font-size: 4.2cqw; }
-  .subs .hl { color: var(--accent); display: inline-block; transform: scale(1.08); }
+  .subs .hl { color: var(--hl); display: inline-block; transform: scale(1.08); }
+  .logo { position: absolute; pointer-events: none; }
   .safe { position: absolute; border: 2px dashed #3ecf8e; pointer-events: none; }
 
   .panel { display: flex; flex-direction: column; gap: 12px; }

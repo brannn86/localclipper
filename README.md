@@ -2,7 +2,7 @@
 
 Local podcast → short clips tool. See [PLAN.md](PLAN.md).
 
-Status: pipeline, face tracking, UI and clip editor work. Brand kits (logo, fonts, intro/outro) are next.
+Status: pipeline, face tracking, UI, clip editor, sound effects, sound tags and brand kits work. Polish is next.
 
 ## Setup (each machine)
 
@@ -30,6 +30,9 @@ output is kept, so re-running skips finished steps. Delete `clips.json` to re-pi
 Sound effects: put audio files in `~/LocalClipper/sfx/` named after what they sound like
 (`vine boom.mp3`, `crowd laugh.wav`; subfolders are fine). Claude places them where they fit; the
 editor's Sound tab adjusts them. Untick "Add sound effects" on the new-project screen to skip.
+
+Brand kits: make them on the Brand kits screen (logo, font file, colors, vertical intro/outro,
+background music). They live in `~/LocalClipper/kits/<id>/`; use one from the CLI with `--kit <id>`.
 
 ## Desktop app
 

@@ -9,14 +9,14 @@ import sys
 import time
 from pathlib import Path
 
-from . import media, pick, render, sfx, tags, track, transcribe
+from . import kits, media, pick, render, sfx, tags, track, transcribe
 from .progress import Progress
 
 NEEDS_PREVIEW = sys.platform == "linux"  # Linux webview (Qt) can't play H.264: editor uses VP9 previews
 ROOT = Path(os.environ.get("LOCALCLIPPER_HOME", Path.home() / "LocalClipper"))
 
 DEFAULTS = {"clips": 8, "min_len": 30, "max_len": 60, "model": "large-v3-turbo", "lang": None,
-            "formats": ["9x16"], "safe": "TikTok", "claude_model": "sonnet", "guide": "", "sfx": True, "force_cpu": False}
+            "formats": ["9x16"], "safe": "TikTok", "claude_model": "sonnet", "guide": "", "sfx": True, "kit": None, "force_cpu": False}
 
 
 def read_json(path):
@@ -151,9 +151,10 @@ def run(d, on_update=print):
             if not (out / f"clip{c['id']:02d}_{f}.mp4").exists()]
     if not jobs:
         prog.skip("render")
+    kit = kits.resolve(st.get("kit"))  # None: no kit, or it was deleted since
     for i, (c, f) in enumerate(jobs):
         label = f"Rendering clip {i + 1} of {len(jobs)}"
-        render.render(src, c, transcript, out / f"clip{c['id']:02d}_{f}.mp4", f, None, st["safe"],
+        render.render(src, c, transcript, out / f"clip{c['id']:02d}_{f}.mp4", f, kit, st["safe"],
                       lambda x: prog.update("render", (i + x) / len(jobs), label), st["force_cpu"], size)
     prog.update("render", 1, "Done")
     return out

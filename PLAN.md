@@ -49,8 +49,8 @@ Fallback for that machine only: whisper.cpp CUDA build behind the same `transcri
 5b. **Claude instructions** ✅ — optional instructions box + presets (built-in and your own, in
    `~/LocalClipper/presets.json`), Claude model dropdown (sonnet default / opus / haiku), and
    "Re-pick with Claude" on the Review screen (keeps transcript, replaces clips/edits/renders).
-6. **Brand kits** — list + kit editor (logo + position, fonts, colors, subtitle style,
-   intro/outro, extra assets, safe zone presets).
+6. **Brand kits** — list + kit editor (logo top-left/right, font, colors, intro/outro for
+   vertical clips, optional background music).
 7. **Settings** — hardware detected (GPU, encoder), whisper model downloads,
    Claude login status, yt-dlp update, output folder.
 
@@ -176,7 +176,11 @@ ui/                   # Svelte app
    `~/LocalClipper/models/yamnet`) on onnxruntime CPU: laughter / applause / music → `tags.json`
    (~30 s per 45 min of audio on the laptop). Shown to Claude in the transcript and per-clip words,
    and as 😂 👏 🎵 markers on the editor timeline. Laughter threshold 0.15, tuned on one podcast.
-6. **Brand kits** — editor, logo/fonts/intro/outro → render; Style tab. ⏳ next
+6. **Brand kits** ✅ — `~/LocalClipper/kits/<id>/kit.json` + copies of its files. Logo top-left/right
+   inside the safe zone (size, opacity); subtitle font file (name read from the font, loaded via
+   libass fontsdir) and colors; intro/outro on 9:16 only, 0.3 s crossfade, any size fitted to
+   1080x1920; optional background music looped 18 dB under the voice. Editor Style tab switches parts
+   off per clip and overrides the highlight color. No ducking yet.
 7. **Polish** — first-run checks, model download progress, ETA learning, yt-dlp update button. ⏳
 
 ### Decisions made while building

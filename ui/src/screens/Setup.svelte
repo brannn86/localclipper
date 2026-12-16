@@ -1,5 +1,5 @@
 <script>
-  import { kits, models, languages } from '../mock.js'
+  import { models, languages } from '../mock.js'
   import { api, resetJob } from '../api.svelte.js'
   import ClaudeGuide from '../ClaudeGuide.svelte'
   let { go, ctx } = $props()
@@ -9,7 +9,9 @@
   const isUrl = /^https?:\/\//.test(source ?? '')
   const name = isUrl ? source : source?.split(/[\\/]/).pop()
 
-  let kit = $state('k1')
+  let kit = $state(null) // kit id, or null for none
+  let kits = $state([])
+  api('kits_list').then((r) => { kits = r.kits; kit = kits[0]?.id ?? null })
   let model = $state('large-v3-turbo')
   let lang = $state('id')
   let count = $state(8)
@@ -39,7 +41,7 @@
     error = null
     try {
       const formats = [vertical && '9x16', landscape && '16x9'].filter(Boolean)
-      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform, guide, claude_model: claudeModel, sfx: useSfx })
+      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform, guide, claude_model: claudeModel, sfx: useSfx, kit })
       resetJob(pid)
       go('Processing', { pid })
     } catch (e) {
@@ -60,12 +62,16 @@
   </div>
 
   <div class="card col">
-    <h3>Brand kit <span class="soon">kits are wired in a later batch</span></h3>
+    <h3>Brand kit</h3>
     <div class="kits">
+      <button class="kit" class:on={kit === null} onclick={() => (kit = null)}>
+        <span class="sw" style="background:transparent"></span>
+        <div><b>No kit</b><div class="muted small">Default subtitles only</div></div>
+      </button>
       {#each kits as k}
         <button class="kit" class:on={kit === k.id} onclick={() => (kit = k.id)}>
-          <span class="sw" style="background:{k.color}"></span>
-          <div><b>{k.name}</b><div class="muted small">{k.font}</div></div>
+          <span class="sw" style="background:{k.highlight}"></span>
+          <div><b>{k.name}</b><div class="muted small">{[k.logo && 'logo', (k.intro || k.outro) && 'intro/outro', k.music && 'music'].filter(Boolean).join(' · ') || k.font}</div></div>
         </button>
       {/each}
       <button class="kit add" onclick={() => go('Kits')}>+ New kit</button>
@@ -142,5 +148,4 @@
   .kit.add { justify-content: center; color: var(--muted); border-style: dashed; }
   .sw { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line); flex: none; }
   .check { flex-direction: row; color: var(--text); font-size: 14px; gap: 8px; }
-  .soon { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 8px; opacity: .7; }
 </style>

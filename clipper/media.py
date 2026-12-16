@@ -11,7 +11,8 @@ def probe(path):
     info = json.loads(out)
     v = next((s for s in info["streams"] if s["codec_type"] == "video"), None)
     return {"duration": float(info["format"]["duration"]),
-            "width": v and v["width"], "height": v and v["height"]}
+            "width": v and v["width"], "height": v and v["height"],
+            "audio": any(s["codec_type"] == "audio" for s in info["streams"])}
 
 
 def run_ffmpeg(args, duration, on_frac=None, cwd=None):

@@ -1,9 +1,10 @@
 // Sample data for browser-only preview (npm run dev). Same shapes as the Python API in app.py.
 
+const kitBase = { logo: null, logo_pos: 'top-right', logo_size: 0.15, logo_opacity: 0.9, font_file: null, font: 'Montserrat ExtraBold',
+  color: '#FFFFFF', highlight: '#FF6B3D', outline: '#000000', uppercase: true, intro: null, outro: null, music: null, music_vol: 0 }
 export const kits = [
-  { id: 'k1', name: 'OZ Media', color: '#ff6b3d', font: 'Montserrat ExtraBold', intro: 'oz_intro.mp4', outro: 'oz_outro.mp4', logo: 'oz_logo.png', assets: 4 },
-  { id: 'k2', name: 'Podcast Kopi', color: '#c8a26b', font: 'Poppins Bold', intro: 'kopi_intro.mp4', outro: null, logo: 'kopi_logo.png', assets: 2 },
-  { id: 'k3', name: 'Minimal', color: '#ffffff', font: 'Inter Bold', intro: null, outro: null, logo: null, assets: 0 },
+  { ...kitBase, id: 'oz-media', name: 'OZ Media', logo: 'logo.png', font_file: 'font_file.ttf', intro: 'intro.mp4', outro: 'outro.mp4' },
+  { ...kitBase, id: 'podcast-kopi', name: 'Podcast Kopi', highlight: '#C8A26B', music: 'music.mp3', logo_pos: 'top-left' },
 ]
 
 export const models = [

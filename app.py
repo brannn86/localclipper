@@ -13,7 +13,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 import bottle
 import webview
 
-from clipper import hw, pick, pipeline, sfx
+from clipper import hw, kits, pick, pipeline, sfx
 
 DIST = Path(__file__).parent / "ui" / "dist" / "index.html"
 PROJECTS = pipeline.ROOT / "projects"
@@ -40,6 +40,7 @@ def start_media_server():
     app = bottle.Bottle()
     app.route("/media/<path:path>", callback=lambda path: bottle.static_file(path, root=str(PROJECTS)))
     app.route("/sfx/<path:path>", callback=lambda path: bottle.static_file(path, root=str(sfx.folder())))
+    app.route("/kits/<path:path>", callback=lambda path: bottle.static_file(path, root=str(kits.folder())))
 
     class Server(ThreadingMixIn, WSGIServer):
         daemon_threads = True
@@ -73,6 +74,26 @@ class Api:
         return {"folder": str(d), "url": self._media.rsplit("/media", 1)[0] + "/sfx",
                 "files": {n: p.relative_to(d).as_posix() for n, p in sfx.library().items()}}
 
+    # --- brand kits ---------------------------------------------------------
+    def kits_list(self):
+        """Kits plus `files_url`: kit files are at {files_url}/{kit id}/{file name} for previews."""
+        return {"kits": kits.list_kits(), "files_url": self._media.rsplit("/media", 1)[0] + "/kits"}
+
+    def kit_save(self, kit):
+        return kits.save(kit)
+
+    def kit_delete(self, kid):
+        kits.delete(kid)
+
+    def kit_choose_file(self, kid, slot):
+        """Opens a file dialog for one slot (logo, font_file, intro, outro, music); None if cancelled."""
+        exts = ";".join(f"*{e}" for e in sorted(kits.SLOTS[slot]))
+        r = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=(f"{slot} ({exts})",))
+        return kits.set_file(kid, slot, r[0]) if r else None
+
+    def kit_clear_file(self, kid, slot):
+        return kits.clear_file(kid, slot)
+
     def choose_video(self):
         r = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=(
             "Video files (*.mp4;*.mov;*.mkv;*.webm;*.m4v)", "All files (*.*)"))
@@ -94,6 +115,8 @@ class Api:
     def create_project(self, source, settings):
         if settings.get("claude_model", "sonnet") not in pick.MODELS:
             raise ValueError(f"Unknown Claude model: {settings['claude_model']}")
+        if settings.get("kit"):
+            kits.kit_dir(settings["kit"])  # raises for a kit that doesn't exist
         d = pipeline.new_project(source, **settings)
         self.start(d.name)
         return d.name

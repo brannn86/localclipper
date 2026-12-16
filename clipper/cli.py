@@ -3,7 +3,7 @@ Resume an interrupted project: uv run python -m clipper.cli --resume <project-fo
 import argparse
 import sys
 
-from . import pick, pipeline
+from . import kits, pick, pipeline
 
 
 def show(u):
@@ -26,15 +26,19 @@ def main():
     a.add_argument("--safe", default="TikTok", choices=["TikTok", "Reels", "Shorts"])
     a.add_argument("--guide", default="", help="instructions for Claude, e.g. 'funny moments only'")
     a.add_argument("--claude-model", default="sonnet", choices=pick.MODELS)
+    a.add_argument("--kit", help="brand kit id (folder name in ~/LocalClipper/kits)")
+    a.add_argument("--no-sfx", action="store_true", help="don't add sound effects")
     a.add_argument("--cpu", action="store_true", help="force CPU for whisper and encoding")
     args = a.parse_args()
     if not args.source and not args.resume:
         a.error("give a video file / URL, or --resume DIR")
+    if args.kit and not kits.resolve(args.kit):
+        a.error(f"no kit '{args.kit}'; kits: {', '.join(k['id'] for k in kits.list_kits()) or 'none'}")
 
     d = args.resume or pipeline.new_project(
         args.source, clips=args.clips, min_len=args.min_len, max_len=args.max_len, model=args.model,
         lang=args.lang, formats=args.formats.split(","), safe=args.safe, force_cpu=args.cpu,
-        guide=args.guide, claude_model=args.claude_model)
+        guide=args.guide, claude_model=args.claude_model, kit=args.kit, sfx=not args.no_sfx)
     print(f"Project: {d}")
     try:
         out = pipeline.run(d, show)
