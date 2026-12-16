@@ -102,3 +102,18 @@ def test_hook_shows_briefly_then_fades():
     assert subs.hook_dur(clip) == 2.8 and subs.hook_dur({**clip, "hook_dur": 1}) == 1
     ass = subs.build_ass(clip, t, 1080, 1920, subs.DEFAULT_STYLE, "none")
     assert "Dialogue: 1,0:00:00.00,0:00:02.80,Hook,,0,0,0,,{\\fad(0,300)}one two" in ass
+
+
+def test_whisper_download_reports_bytes(monkeypatch):
+    import huggingface_hub
+    from clipper import models
+
+    def fake(repo, allow_patterns=None, tqdm_class=None):
+        bar = tqdm_class(total=200, unit="B")  # how huggingface_hub reports bytes
+        bar.update(50)
+        bar.update(150)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", fake)
+    seen = []
+    models.whisper_download("tiny", seen.append, force_cpu=True)
+    assert seen == [0.25, 1.0]

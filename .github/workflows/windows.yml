@@ -1,0 +1,15 @@
+# Builds the Windows app on GitHub's Windows machines: Actions tab → "Windows build" → Run workflow.
+# The zip appears under the run's Artifacts.
+name: Windows build
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: astral-sh/setup-uv@v6
+      - run: powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: LocalClipper-windows, path: dist/LocalClipper-windows.zip }

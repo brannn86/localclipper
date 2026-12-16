@@ -1,13 +1,11 @@
 """Download, ffmpeg helpers (probe, audio extraction, progress parsing)."""
 import functools
-import io
 import json
 import re
 import shutil
 import subprocess
 import sys
 import urllib.request
-import zipfile
 from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
@@ -36,7 +34,8 @@ def _rate(v):
 def run_ffmpeg(args, duration, on_frac=None, cwd=None):
     """Runs ffmpeg, calling on_frac(0..1) from its -progress output. Raises with ffmpeg's error text."""
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats", *args]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
+                         encoding="utf-8", errors="replace")
     try:
         for line in p.stdout:
             if on_frac and line.startswith("out_time_us=") and line[12:].strip().isdigit():
@@ -106,20 +105,12 @@ def ytdlp():
 
 def update_ytdlp():
     """Newest yt-dlp wheel from PyPI (sha256 checked) → ~/LocalClipper/yt-dlp. Returns (version, updated)."""
-    from .models import fetch
-    meta = json.load(urllib.request.urlopen("https://pypi.org/pypi/yt-dlp/json", timeout=30))
-    new = meta["info"]["version"]
+    from .models import wheel
+    new = json.load(urllib.request.urlopen("https://pypi.org/pypi/yt-dlp/json", timeout=30))["info"]["version"]
     if _ver(new) <= _ver(ytdlp_version()):
         return new, False
-    wheel = next(u for u in meta["urls"] if u["packagetype"] == "bdist_wheel")
-    data = fetch(wheel["url"], wheel["digests"]["sha256"])
     d = _ytdlp_dir()
-    tmp = d.with_name("yt-dlp.tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        z.extractall(tmp, [n for n in z.namelist() if n.startswith("yt_dlp/")])
-    shutil.rmtree(d, ignore_errors=True)
-    tmp.rename(d)
+    wheel("yt-dlp", new, d, keep="yt_dlp/")
     for m in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
         del sys.modules[m]  # next download imports the new one
     if d.as_posix() not in sys.path:

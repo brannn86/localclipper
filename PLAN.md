@@ -195,6 +195,11 @@ ui/                   # Svelte app
    newer than the bundled one); ETA from learned seconds-per-unit per step (`~/LocalClipper/speeds.json`,
    keyed by Whisper model + device and render mode), blended with the running step's own speed.
 
+8. **Windows package** ✅ — `packaging/build_windows.ps1` (+ GitHub Actions `windows.yml`): PyInstaller
+   onedir with ffmpeg (BtbN, sha256-checked); runtime downloads CUDA wheels from PyPI into
+   `~/LocalClipper/cuda` on NVIDIA PCs, one-click Claude Code install/login terminal. Spec verified by a
+   Linux build (full pipeline with `--cli`); the Windows build itself is untested here.
+
 ### Decisions made while building
 - `claude -p` runs with `--system-prompt`, `--tools ""`, `--setting-sources ""`, empty MCP config and
   `--json-schema`: ~1k tokens overhead instead of ~68k, answer arrives as `structured_output`.

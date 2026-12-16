@@ -34,6 +34,7 @@ const fake = {
   update_ytdlp: () => ({ version: '2026.12.12', updated: true }),
   whisper_models: () => ({ models: { tiny: true, small: true, 'large-v3-turbo': false, 'large-v3': false }, download: {} }),
   download_model: () => null,
+  claude_terminal: () => null,
   sfx_library: () => ({ folder: '~/LocalClipper/sfx', url: '', files: { 'vine boom': 'vine boom.mp3', bruh: 'bruh.mp3', 'crowd laugh': 'crowd laugh.mp3' } }),
 }
 

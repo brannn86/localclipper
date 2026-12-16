@@ -15,7 +15,8 @@ import webview
 
 from clipper import checks, edit, hw, kits, media, models, pick, pipeline, sfx
 
-DIST = Path(__file__).parent / "ui" / "dist" / "index.html"
+HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))  # PyInstaller build: files sit in _MEIPASS
+DIST = HERE / "ui" / "dist" / "index.html"
 PROJECTS = pipeline.ROOT / "projects"
 
 
@@ -71,6 +72,9 @@ class Api:
 
     def checks(self):
         return checks.run(pipeline.DEFAULTS["model"], pipeline.ROOT)
+
+    def claude_terminal(self, install):
+        checks.claude_terminal(bool(install))
 
     def update_ytdlp(self):
         if self._job:
@@ -268,7 +272,24 @@ class Api:
             self._window.evaluate_js(f"window.__progress && window.__progress({json.dumps({**u, 'pid': pid})})")
 
 
+def setup_env():
+    """Bundled ffmpeg and the Claude Code native install dir on PATH; no console windows from a windowed build."""
+    extra = [HERE / "ffmpeg", Path.home() / ".local" / "bin"]
+    os.environ["PATH"] = os.pathsep.join([str(p) for p in extra if p.is_dir()] + [os.environ.get("PATH", "")])
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        class NoWindow(subprocess.Popen):  # ffmpeg/claude would each flash a console window otherwise
+            def __init__(self, *a, **k):
+                k.setdefault("creationflags", subprocess.CREATE_NO_WINDOW)
+                super().__init__(*a, **k)
+        subprocess.Popen = NoWindow
+
+
 def main():
+    setup_env()
+    if sys.argv[1:2] == ["--cli"]:  # LocalClipper.exe --cli video.mp4 ...: the pipeline without the window
+        sys.argv.pop(1)
+        from clipper import cli
+        return cli.main()
     if not DIST.exists():
         sys.exit("UI not built. Run: cd ui && npm install && npm run build")
     PROJECTS.mkdir(parents=True, exist_ok=True)
@@ -278,4 +299,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()

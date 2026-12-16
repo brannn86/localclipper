@@ -36,9 +36,10 @@ def transcript_text(t):
 
 
 def ask_claude(prompt, model="sonnet", timeout=600, schema=SCHEMA, system=SYSTEM):
-    if not shutil.which("claude"):
-        raise RuntimeError("Claude Code CLI not found. Install it and run `claude` once to log in.")
-    cmd = ["claude", "-p", "--output-format", "json", "--json-schema", json.dumps(schema),
+    exe = shutil.which("claude")  # full path: on Windows it may be claude.cmd, which CreateProcess won't find by name
+    if not exe:
+        raise RuntimeError("Claude Code not found. Install it from Settings, then log in.")
+    cmd = [exe, "-p", "--output-format", "json", "--json-schema", json.dumps(schema),
            "--model", model, "--system-prompt", system, "--tools", "", "--no-session-persistence",
            # keeps the user's CLAUDE.md, plugins and MCP servers out: ~68k → ~1k tokens of overhead
            "--setting-sources", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']

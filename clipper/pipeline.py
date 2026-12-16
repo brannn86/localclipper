@@ -78,6 +78,8 @@ def run(d, on_update=print):
     need = [m for m in [("Whisper " + st["model"], WHISPER_MB[st["model"]],
                          lambda f: models.whisper_download(st["model"], f, st["force_cpu"]))
                         if "transcribe" in steps and not models.whisper_ready(st["model"], st["force_cpu"]) else None,
+                        ("NVIDIA CUDA libraries", hw.CUDA_MB, hw.download_cuda)
+                        if "transcribe" in steps and not st["force_cpu"] and hw.cuda_missing() else None,
                         ("the sound tag model", 15, tags.model_dir) if "tags" in steps and not tags.ready() else None,
                         ("the face model", 0.3, track.model_path) if "track" in steps and not track.ready() else None] if m]
     prog = Progress((["models"] if need else []) + steps, on_update, ROOT / "speeds.json")

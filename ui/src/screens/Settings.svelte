@@ -32,6 +32,14 @@
     } catch (e) { yt = { busy: false, msg: '', err: String(e?.message ?? e) } }
   }
 
+  let claudeMsg = $state('')
+  async function claude(install) {
+    try {
+      await api('claude_terminal', install)
+      claudeMsg = 'A terminal opened. When Claude Code says you are logged in, close it and click Check again.'
+    } catch (e) { claudeMsg = String(e?.message ?? e) }
+  }
+
   const icon = { ok: '✓', info: 'i', warn: '!', error: '✕' }
 </script>
 
@@ -45,9 +53,13 @@
         <div class="check {c.level}">
           <span class="ic">{icon[c.level]}</span>
           <div class="grow"><b>{c.title}</b>{#if c.text}<div class="muted small">{c.text}</div>{/if}</div>
+          {#if c.id === 'claude-install' || c.id === 'claude-login'}
+            <button class="sm primary" onclick={() => claude(c.id === 'claude-install')}>{c.id === 'claude-install' ? 'Install' : 'Log in'}</button>
+          {/if}
           {#if c.id === 'ytdlp'}<button class="sm" disabled={yt.busy} onclick={updateYtdlp}>{yt.busy ? 'Updating…' : 'Update yt-dlp'}</button>{/if}
         </div>
       {/each}
+      {#if claudeMsg}<p class="small">{claudeMsg}</p>{/if}
       {#if yt.msg}<p class="small">{yt.msg}</p>{/if}
       {#if yt.err}<div class="err">{yt.err}</div>{/if}
     {:else}
