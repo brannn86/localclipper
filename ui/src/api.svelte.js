@@ -26,6 +26,14 @@ const fake = {
   kit_choose_file: (id, slot) => ({ ...fakeKits.find((k) => k.id === id), [slot]: slot + '.file' }),
   kit_clear_file: (id, slot) => ({ ...fakeKits.find((k) => k.id === id), [slot]: null }),
   clip_plan: (pid, c) => ({ options: { cold_open: false, zoom: true }, pieces: [[c.start, c.end, 'main']], duration: c.end - c.start, original: c.end - c.start }),
+  checks: () => [{ id: 'ffmpeg', level: 'ok', title: 'ffmpeg found', text: '' },
+                 { id: 'claude', level: 'ok', title: 'Claude Code found and logged in', text: '' },
+                 { id: 'whisper', level: 'info', title: 'Whisper large-v3-turbo not downloaded yet', text: 'It downloads on the first job.' },
+                 { id: 'ytdlp', level: 'warn', title: 'yt-dlp is 80 days old (2026.09.27)', text: 'YouTube links may fail to download. Update it in Settings.' },
+                 { id: 'disk', level: 'ok', title: '69 GB free', text: '' }],
+  update_ytdlp: () => ({ version: '2026.12.12', updated: true }),
+  whisper_models: () => ({ models: { tiny: true, small: true, 'large-v3-turbo': false, 'large-v3': false }, download: {} }),
+  download_model: () => null,
   sfx_library: () => ({ folder: '~/LocalClipper/sfx', url: '', files: { 'vine boom': 'vine boom.mp3', bruh: 'bruh.mp3', 'crowd laugh': 'crowd laugh.mp3' } }),
 }
 

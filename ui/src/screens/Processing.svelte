@@ -3,6 +3,7 @@
   let { go, ctx } = $props()
 
   const steps = [
+    { id: 'models', label: 'Downloading models (first run only)' },
     { id: 'download', label: 'Getting the video' },
     { id: 'audio', label: 'Extracting audio' },
     { id: 'tags', label: 'Detecting laughter, applause and music' },

@@ -1,10 +1,10 @@
 """Sound tags ([laughter], [applause], [music]) with YAMNet (AudioSet, 521 classes) on onnxruntime, CPU only."""
-import hashlib
 import io
-import urllib.request
 import zipfile
 
 import numpy as np
+
+from .models import fetch
 
 MODEL_URL = ("https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/yamnet/releases/"
              "v0.69.0/yamnet-onnx-float.zip")  # Qualcomm AI Hub export, MIT
@@ -22,19 +22,25 @@ MIN_TAG = {"laughter": 0.9, "applause": 0.9, "music": 3.0}  # seconds; short mus
 MERGE_GAP = 1.0   # detections of the same tag closer than this become one
 
 
-def model_dir():
-    from .pipeline import ROOT  # late import: pipeline imports this module
-    d = ROOT / "models" / "yamnet"
-    if not (d / "yamnet_onnx" / "yamnet.onnx").exists():
-        data = urllib.request.urlopen(MODEL_URL, timeout=120).read()
-        if hashlib.sha256(data).hexdigest() != MODEL_SHA:
-            raise RuntimeError("Sound tag model download is corrupted (checksum mismatch)")
+def model_dir(on_frac=None):
+    d = _dir()
+    if not ready():
+        data = fetch(MODEL_URL, MODEL_SHA, on_frac)
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for name in ("yamnet_onnx/yamnet.onnx", "yamnet_onnx/yamnet.data", "labels.txt"):
                 out = d / name
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_bytes(z.read(f"yamnet-onnx-float/{name}"))
     return d
+
+
+def _dir():
+    from .pipeline import ROOT  # late import: pipeline imports this module
+    return ROOT / "models" / "yamnet"
+
+
+def ready():
+    return (_dir() / "yamnet_onnx" / "yamnet.onnx").exists()
 
 
 def _mel_matrix(n_fft=512, sr=16000, n_mels=64, lo=125.0, hi=7500.0):

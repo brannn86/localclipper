@@ -4,8 +4,10 @@
   let url = $state('')
   let dragging = $state(false)
   let projects = $state(null)
+  let problems = $state([])
 
   api('list_projects').then((p) => (projects = p))
+  api('checks').then((c) => (problems = (c ?? []).filter((x) => x.level === 'error' || x.level === 'warn')))
 
   async function browse() {
     const path = await api('choose_video')
@@ -29,6 +31,13 @@
 </script>
 
 <div class="col" style="gap:24px; max-width:1000px">
+  {#each problems as p}
+    <div class="problem {p.level}" role="alert">
+      <div class="grow"><b>{p.title}</b><div class="small">{p.text}</div></div>
+      <button class="sm" onclick={() => go('Settings')}>Settings</button>
+    </div>
+  {/each}
+
   <div>
     <h1>New clips</h1>
     <p class="muted">Drop a video or paste a YouTube link to start.</p>
@@ -78,6 +87,8 @@
   .drop { border: 2px dashed var(--line); border-radius: 14px; padding: 48px; text-align: center; display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: .15s; }
   .drop:hover, .drop.dragging { border-color: var(--accent); background: var(--accent-soft); }
   .big { font-size: 36px; color: var(--accent); }
+  .problem { display: flex; gap: 12px; align-items: center; border-radius: 10px; padding: 10px 14px; border: 1px solid #f5a524; background: #f5a52418; }
+  .problem.error { border-color: #e5484d; background: #e5484d22; }
   .list { display: flex; flex-direction: column; gap: 8px; }
   .proj { display: flex; gap: 14px; align-items: center; text-align: left; padding: 10px; background: var(--panel); }
   .t { width: 96px; height: 54px; flex: none; }

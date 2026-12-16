@@ -1,3 +1,4 @@
+import json
 from clipper import pick, subs
 from clipper.progress import Progress
 
@@ -35,13 +36,40 @@ def test_ass_highlights_each_word_once():
     assert "Hi (x)" in ass and "0:00:00.00" in dialogue[0]
 
 
-def test_progress_weighted():
+def test_progress_learns_speed_and_eta(tmp_path):
+    t = [0.0]
+    seen, f = [], tmp_path / "speeds.json"
+    p = Progress(["transcribe", "render"], seen.append, f, clock=lambda: t[0])
+    p.size("transcribe", 100, "transcribe:tiny:cpu")
+    p.size("render", 10)
+    p.update("transcribe", 0, "x")
+    assert seen[-1]["eta"] == 100 * 0.3 + 10 * 1.0  # first run: guesses
+    t[0] = 20
+    p.update("transcribe", 0.5, "x")  # half done in 20 s: blends towards 20 s left
+    assert 15 < seen[-1]["eta"] - 10 < 20
+    t[0] = 40
+    p.update("render", 0, "y")  # transcribe finished in 40 s → 0.4 s per unit learned
+    assert json.loads(f.read_text()) == {"transcribe:tiny:cpu": 0.4}
+    t[0] = 45
+    p.update("render", 1, "Done")
+    assert seen[-1]["pct"] == 100 and seen[-1]["eta"] == 0
+    p2 = Progress(["transcribe"], seen.append, f, clock=lambda: t[0])
+    p2.size("transcribe", 50, "transcribe:tiny:cpu")
+    p2.update("transcribe", 0, "x")
+    assert seen[-1]["eta"] == 20  # next run uses the learned speed
+
+
+def test_progress_pct_never_goes_back_and_ignores_skipped():
     seen = []
-    p = Progress(["transcribe", "render"], seen.append)
-    p.update("transcribe", 1, "x")
-    assert seen[-1]["pct"] == round(100 * 42 / 72, 1)
-    p.update("render", None, "y")  # indeterminate keeps previous value
-    assert seen[-1]["step_pct"] is None and seen[-1]["pct"] == round(100 * 42 / 72, 1)
+    p = Progress(["preview", "render"], seen.append, clock=lambda: 5.0)
+    p.update("preview", 1, "x")
+    first = seen[-1]["pct"]
+    p.size("render", 1000)  # estimate revised upwards
+    p.update("render", 0, "y")
+    assert seen[-1]["pct"] >= first
+    p.skip("render")
+    p.update("render", 1, "Done")  # skipped/unknown steps are ignored, not a crash
+    assert seen[-1]["pct"] == 100
 
 
 def test_ass_applies_word_edits():
@@ -57,16 +85,6 @@ def test_ass_lines_never_overlap():
     ev = [l.split(",")[1:3] for l in ass.splitlines() if l.startswith("Dialogue: 0")]
     secs = lambda s: sum(float(x) * m for x, m in zip(s.split(":"), (3600, 60, 1)))
     assert all(secs(ev[i][1]) <= secs(ev[i + 1][0]) + 1e-6 for i in range(len(ev) - 1))
-
-
-def test_progress_skip_and_unknown_step():
-    seen = []
-    p = Progress(["preview", "render"], seen.append)
-    p.update("preview", 1, "x")
-    p.skip("render")
-    assert seen[-1]["pct"] == round(100 * 8 / 38, 1)  # before skip
-    p.update("render", 1, "Done")  # skipped/unknown steps are ignored, not a crash
-    assert seen[-1]["pct"] == 100
 
 
 def test_clean_ends_on_sentence_not_mid_sentence():

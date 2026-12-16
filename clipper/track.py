@@ -4,12 +4,12 @@ Output: list of static framing segments (seconds, relative to clip start):
   {"start", "end", "mode": "face" | "split" | "wide", "x": center 0..1, "x2": second face (split), "faces": [x...]}
 "faces" lists every face center seen in the segment, so the editor can offer them as choices.
 """
-import hashlib
 import subprocess
-import urllib.request
 from fractions import Fraction
 
 import numpy as np
+
+from .models import fetch
 
 MODEL_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
 MODEL_SHA = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
@@ -21,15 +21,17 @@ CUT_THRESHOLD = 0.5       # histogram correlation below this = camera cut
 MIN_SEG = 1.0             # shorter framing segments are merged into a neighbour (avoids flicker at cuts)
 
 
-def model_path():
+def ready():
+    from .pipeline import ROOT
+    return (ROOT / "models" / "yunet.onnx").exists()
+
+
+def model_path(on_frac=None):
     from .pipeline import ROOT  # late import: pipeline imports this module
     p = ROOT / "models" / "yunet.onnx"
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
-        data = urllib.request.urlopen(MODEL_URL, timeout=60).read()
-        if hashlib.sha256(data).hexdigest() != MODEL_SHA:
-            raise RuntimeError("Face model download is corrupted (checksum mismatch)")
-        p.write_bytes(data)
+        p.write_bytes(fetch(MODEL_URL, MODEL_SHA, on_frac))
     return p
 
 

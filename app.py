@@ -13,7 +13,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 import bottle
 import webview
 
-from clipper import edit, hw, kits, pick, pipeline, sfx
+from clipper import checks, edit, hw, kits, media, models, pick, pipeline, sfx
 
 DIST = Path(__file__).parent / "ui" / "dist" / "index.html"
 PROJECTS = pipeline.ROOT / "projects"
@@ -61,12 +61,41 @@ class Api:
         self._job = None  # pid of the running job
         self._cancel = False
         self._last_push = 0
+        self._dl = {}  # whisper model download started from Settings: {model, frac, error, done}
 
     # --- info ---------------------------------------------------------------
     def info(self):
         s = hw.summary()
         return {**s, "claude": bool(shutil.which("claude")), "ffmpeg": bool(shutil.which("ffmpeg")),
                 "media": self._media, "projects_dir": str(PROJECTS), "running": self._job}
+
+    def checks(self):
+        return checks.run(pipeline.DEFAULTS["model"], pipeline.ROOT)
+
+    def update_ytdlp(self):
+        if self._job:
+            raise RuntimeError("Wait until the running project finishes")
+        new, updated = media.update_ytdlp()
+        return {"version": new, "updated": updated}
+
+    def whisper_models(self):
+        return {"models": {m: models.whisper_ready(m) for m in pipeline.WHISPER_MB}, "download": self._dl}
+
+    def download_model(self, model):
+        if model not in pipeline.WHISPER_MB:
+            raise ValueError(f"Unknown model: {model}")
+        if self._dl and not self._dl.get("done") and not self._dl.get("error"):
+            raise RuntimeError("A model is already downloading")
+        self._dl = {"model": model, "frac": 0, "error": None, "done": False}
+
+        def work():
+            try:
+                models.whisper_download(model, lambda f: self._dl.update(frac=f))
+                self._dl["done"] = True
+            except Exception as e:
+                self._dl["error"] = str(e)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def sfx_library(self):
         """Effect names plus the URL to preview them; the editor appends the file's path."""

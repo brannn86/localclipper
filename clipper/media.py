@@ -1,9 +1,14 @@
 """Download, ffmpeg helpers (probe, audio extraction, progress parsing)."""
 import functools
+import io
 import json
 import re
 import shutil
 import subprocess
+import sys
+import urllib.request
+import zipfile
+from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
 
@@ -51,7 +56,7 @@ def extract_audio(src, dst, duration, on_frac=None):
 
 def download(url, dst, on_frac=None):
     """YouTube (or any yt-dlp site) → dst (.mp4), max 1080p. Returns the video title."""
-    import yt_dlp
+    yt_dlp = ytdlp()
 
     def hook(d):
         if on_frac and d["status"] == "downloading":
@@ -68,6 +73,58 @@ def download(url, dst, on_frac=None):
     if not dst.exists():
         raise RuntimeError("Download finished but no .mp4 was produced")
     return info.get("title") or url
+
+
+def _ytdlp_dir():
+    from .pipeline import ROOT  # late import: pipeline imports this module
+    return ROOT / "yt-dlp"
+
+
+def _ver(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "0"))
+
+
+def _updated_version():
+    m = re.search(r"__version__ = '([^']+)'", (_ytdlp_dir() / "yt_dlp" / "version.py").read_text()) \
+        if (_ytdlp_dir() / "yt_dlp" / "version.py").exists() else None
+    return m and m.group(1)
+
+
+def ytdlp_version():
+    """The yt-dlp that downloads use: the app's own, or a newer one from update_ytdlp()."""
+    return max(_pkg_version("yt-dlp"), _updated_version() or "0", key=_ver)
+
+
+def ytdlp():
+    """yt-dlp updated from the app lives in ~/LocalClipper/yt-dlp (works in any install, no pip needed)."""
+    d = str(_ytdlp_dir())
+    if _ver(_updated_version()) > _ver(_pkg_version("yt-dlp")) and d not in sys.path:
+        sys.path.insert(0, d)
+    import yt_dlp
+    return yt_dlp
+
+
+def update_ytdlp():
+    """Newest yt-dlp wheel from PyPI (sha256 checked) → ~/LocalClipper/yt-dlp. Returns (version, updated)."""
+    from .models import fetch
+    meta = json.load(urllib.request.urlopen("https://pypi.org/pypi/yt-dlp/json", timeout=30))
+    new = meta["info"]["version"]
+    if _ver(new) <= _ver(ytdlp_version()):
+        return new, False
+    wheel = next(u for u in meta["urls"] if u["packagetype"] == "bdist_wheel")
+    data = fetch(wheel["url"], wheel["digests"]["sha256"])
+    d = _ytdlp_dir()
+    tmp = d.with_name("yt-dlp.tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        z.extractall(tmp, [n for n in z.namelist() if n.startswith("yt_dlp/")])
+    shutil.rmtree(d, ignore_errors=True)
+    tmp.rename(d)
+    for m in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
+        del sys.modules[m]  # next download imports the new one
+    if d.as_posix() not in sys.path:
+        sys.path.insert(0, str(d))
+    return new, True
 
 
 def copy_local(src, dst):

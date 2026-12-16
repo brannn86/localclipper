@@ -31,6 +31,10 @@ Sound effects: put audio files in `~/LocalClipper/sfx/` named after what they so
 (`vine boom.mp3`, `crowd laugh.wav`; subfolders are fine). Claude places them where they fit; the
 editor's Sound tab adjusts them. Untick "Add sound effects" on the new-project screen to skip.
 
+Settings shows startup checks (ffmpeg, Claude login, Whisper model, yt-dlp age, disk space), lets you
+download Whisper models ahead of time, and has an **Update yt-dlp** button for when YouTube downloads
+start failing. Time estimates learn this machine's speed: the second job's ETA is close.
+
 Every clip: key words get a punch-in zoom and the audio is levelled to -14 LUFS. A cold open (the
 clip's best line first) is optional. Switch these on the new-project screen, per clip in the
 editor's Cuts tab, or with `--no-zoom`, `--cold-open`.

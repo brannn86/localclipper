@@ -188,7 +188,12 @@ ui/                   # Svelte app
    covered by freezing the real shot's first/last frame (audio untouched). Speaker framing switches
    after 0.8 s; split screen only when both people talk. Editor Cuts tab. Silence/filler removal was
    tried and dropped: it made clips look and sound choppy.
-7. **Polish** — first-run checks, model download progress, ETA learning, yt-dlp update button. ⏳
+7. **Polish** ✅ — startup checks (`clipper/checks.py`: ffmpeg, Claude Code login, Whisper model, yt-dlp
+   age, disk space) on Home and Settings; first-run "models" step with byte progress (Whisper via
+   huggingface_hub's tqdm hook, YAMNet/YuNet via `models.fetch`), Download buttons in Settings;
+   yt-dlp update button (newest wheel from PyPI, sha256-checked, into `~/LocalClipper/yt-dlp`, used when
+   newer than the bundled one); ETA from learned seconds-per-unit per step (`~/LocalClipper/speeds.json`,
+   keyed by Whisper model + device and render mode), blended with the running step's own speed.
 
 ### Decisions made while building
 - `claude -p` runs with `--system-prompt`, `--tools ""`, `--setting-sources ""`, empty MCP config and
