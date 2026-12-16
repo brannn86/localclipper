@@ -101,7 +101,7 @@ class Api:
     def project(self, pid):
         d = project_dir(pid)
         r = {"id": pid, "project": pipeline.read_json(d / "project.json"), "media": f"{self._media}/{pid}"}
-        for k in ("clips", "transcript"):
+        for k in ("clips", "transcript", "tags"):
             r[k] = pipeline.read_json(d / f"{k}.json") if (d / f"{k}.json").exists() else None
         r["source_file"] = next((f.name for f in d.glob("source.*")), None)
         r["outputs"] = outputs(d)

@@ -33,6 +33,7 @@
   function addSfx() {
     clip.sfx = [...clip.sfx, { at: +(clip.start + now).toFixed(2), name: Object.keys(lib.files)[0], vol: 0 }].sort((a, b) => a.at - b.at)
   }
+  const tagIcon = { laughter: '😂', applause: '👏', music: '🎵' }
   const wordBefore = (at) => allWords.findLast((w) => w.end <= at + 0.01)?.w ?? ''
 
   // svelte-ignore state_referenced_locally (App remounts screens when ctx changes)
@@ -334,7 +335,7 @@
         <button class="sm" onclick={() => navigator.clipboard?.writeText(`${clip.title}\n\n${clip.caption}\n\n${clip.hashtags.join(' ')}`)}>Copy title + caption + hashtags</button>
         {#if clip.reason}<p class="muted small">Why Claude picked it: {clip.reason}</p>{/if}
       {:else if tab === 'Sound'}
-        <p class="muted small">Effects play right after the word shown. Playing the clip plays them too.</p>
+        <p class="muted small">Effects play right after the word shown. Playing the clip plays them too. 😂 👏 🎵 on the timeline mark detected laughter, applause and music.</p>
         {#if !Object.keys(lib.files).length}
           <p class="muted small">No sound effects found. Put audio files in <span class="mono">{lib.folder}</span>, named after what they sound like (e.g. "vine boom.mp3").</p>
         {/if}
@@ -377,6 +378,9 @@
         <div class="fseg" style="left:{(s.start / dur) * 100}%; width:{((s.end - s.start) / dur) * 100}%; background:{segColor(s)}">
           {s.mode === 'face' ? personName(s, s.x) : s.mode}
         </div>
+      {/each}
+      {#each (p.tags ?? []).filter((g) => g.end > clip.start && g.start < clip.end) as g}
+        <div class="tagmark" title="{g.tag} (detected)" style="left:{(Math.max(0, g.start - clip.start) / dur) * 100}%; width:{((Math.min(g.end, clip.end) - Math.max(g.start, clip.start)) / dur) * 100}%">{tagIcon[g.tag]}</div>
       {/each}
       {#each clip.sfx as e}<div class="sfxmark" style="left:{((e.at - clip.start) / dur) * 100}%" title={e.name}></div>{/each}
       <div class="head" style="left:{(now / dur) * 100}%"></div>
@@ -427,6 +431,7 @@
 
   .sfx { border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
   .sfx.out { opacity: 0.5; }
+  .tagmark { position: absolute; bottom: 0; height: 14px; font-size: 10px; line-height: 14px; background: #ffffff22; border-radius: 3px; z-index: 1; pointer-events: none; overflow: hidden; }
   .sfxmark { position: absolute; top: 0; width: 2px; height: 10px; background: #ffcc33; z-index: 1; pointer-events: none; }
   .track { position: relative; height: 40px; background: var(--bg); border-radius: 6px; cursor: pointer; overflow: hidden; }
   .fseg { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; font-size: 11px; padding: 0 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; border-left: 2px solid var(--bg); }

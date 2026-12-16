@@ -9,6 +9,7 @@ dependencies = [
   "faster-whisper>=1.1",
   "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "opencv-python-headless>=5.1.0.95",
+  "onnxruntime>=1.20",
 ]
 
 [project.optional-dependencies]

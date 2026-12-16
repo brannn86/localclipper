@@ -1,7 +1,7 @@
 """Weighted multi-step progress with ETA."""
 import time
 
-WEIGHTS = {"download": 10, "audio": 3, "transcribe": 42, "pick": 5, "write": 3, "track": 10, "preview": 8, "render": 30}
+WEIGHTS = {"download": 10, "audio": 3, "tags": 3, "transcribe": 42, "pick": 5, "write": 3, "track": 10, "preview": 8, "render": 30}
 
 
 class Progress:

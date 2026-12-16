@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import media, pick, render, sfx, track, transcribe
+from . import media, pick, render, sfx, tags, track, transcribe
 from .progress import Progress
 
 NEEDS_PREVIEW = sys.platform == "linux"  # Linux webview (Qt) can't play H.264: editor uses VP9 previews
@@ -64,6 +64,7 @@ def run(d, on_update=print):
     clips = read_json(d / "clips.json") if have("clips.json") else None
 
     steps = [s for s, need in [("download", not src.exists()), ("audio", not have("audio.wav")),
+                               ("tags", not have("tags.json")),
                                ("transcribe", not have("transcript.json")), ("pick", clips is None),
                                # sfx None = waiting for the write pass (old projects have no key: left alone)
                                ("write", clips is None or any("sfx" in c and c["sfx"] is None for c in clips)),
@@ -91,6 +92,11 @@ def run(d, on_update=print):
         media.extract_audio(src, d / "audio.tmp.wav", dur, lambda f: prog.update("audio", f, "Extracting audio"))
         os.replace(d / "audio.tmp.wav", d / "audio.wav")
 
+    if not have("tags.json"):
+        label = "Detecting laughter, applause and music"
+        prog.update("tags", 0, label)
+        write_json(d / "tags.json", tags.detect(transcribe.load_wav(d / "audio.wav"), lambda f: prog.update("tags", f, label)))
+
     if not have("transcript.json"):
         label = f"Transcribing with {st['model']}"
         prog.update("transcribe", 0, label)
@@ -98,6 +104,7 @@ def run(d, on_update=print):
                                   lambda f: prog.update("transcribe", f, label), st["force_cpu"])
         write_json(d / "transcript.json", t)
     transcript = read_json(d / "transcript.json")
+    transcript["tags"] = read_json(d / "tags.json")  # in memory only: Claude sees them next to the words
 
     if clips is None:
         prog.update("pick", None, "Picking moments with Claude")

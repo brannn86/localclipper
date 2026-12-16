@@ -172,6 +172,10 @@ ui/                   # Svelte app
    Second Claude pass ("write") rewrites title/hook/caption/hashtags from each final clip's own words
    and places sound effects from `~/LocalClipper/sfx/` (file name = description, ≥6 s apart,
    levelled 3 dB under the voice). Editor Sound tab: move, swap, volume, add, remove.
+5d. **Sound tags** ✅ — YAMNet (Qualcomm AI Hub ONNX export, 15 MB, downloaded on first use to
+   `~/LocalClipper/models/yamnet`) on onnxruntime CPU: laughter / applause / music → `tags.json`
+   (~30 s per 45 min of audio on the laptop). Shown to Claude in the transcript and per-clip words,
+   and as 😂 👏 🎵 markers on the editor timeline. Laughter threshold 0.15, tuned on one podcast.
 6. **Brand kits** — editor, logo/fonts/intro/outro → render; Style tab. ⏳ next
 7. **Polish** — first-run checks, model download progress, ETA learning, yt-dlp update button. ⏳
 

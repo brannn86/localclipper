@@ -22,12 +22,17 @@ SCHEMA = {
 SYSTEM = """You are a senior short-form video editor for podcasts (TikTok, Reels, Shorts).
 From a timestamped transcript you pick self-contained moments that hook in the first 3 seconds,
 make sense without context, and end on a payoff (punchline, insight, strong opinion, story ending).
+Lines like (laughter), (applause) or (music) are sounds detected in the audio: real laughter is strong
+evidence a moment is funny, and a clip that ends on it lands well.
 Never cut mid-sentence. Write title, hook (max 6 words, shown on screen for 2 seconds), caption and 3-6 hashtags
 in the same language as the transcript (Indonesian, Sundanese or English)."""
 
 
 def transcript_text(t):
-    return "\n".join(f"[{s['start']:.1f}-{s['end']:.1f}] {s['text']}" for s in t["segments"])
+    """Timestamped segments, with detected sounds as their own (laughter)/(applause)/(music) lines."""
+    rows = [(s["start"], f"[{s['start']:.1f}-{s['end']:.1f}] {s['text']}") for s in t["segments"]]
+    rows += [(g["start"], f"[{g['start']:.1f}-{g['end']:.1f}] ({g['tag']})") for g in t.get("tags", [])]
+    return "\n".join(r for _, r in sorted(rows, key=lambda r: r[0]))
 
 
 def ask_claude(prompt, model="sonnet", timeout=600, schema=SCHEMA, system=SYSTEM):
@@ -134,7 +139,8 @@ def pick(transcript, n=8, min_len=30, max_len=60, model="sonnet", guide=""):
 
 
 WRITE_SYSTEM = """You are a senior short-form video editor for podcasts (TikTok, Reels, Shorts).
-For each finished clip you get its exact words, numbered. Write everything from what is actually said in
+For each finished clip you get its exact words, numbered; (laughter), (applause) or (music) mark sounds detected
+in the audio at that point. Write everything from what is actually said in
 THAT clip: title, hook (max 6 words, shown on screen for 2 seconds, must match this clip's content),
 caption and 3-6 hashtags, in the same language as the clip (Indonesian, Sundanese or English)."""
 
@@ -142,6 +148,7 @@ SFX_RULES = """
 Also add sound effects from the library below, only where one makes a moment land harder (a punchline, an
 awkward pause, a burn, a fail). Most clips need 0-2; never more than one every 8 seconds; an empty list is fine.
 Each effect plays right after the numbered word. Choose effects whose name fits the moment.
+Real (laughter) already lands the joke: put an effect on the punchline word before it, never on top of it.
 SOUND EFFECT LIBRARY: """
 
 
@@ -163,8 +170,9 @@ def write(clips, transcript, model="sonnet", guide="", sfx_names=()):
     if guide.strip():
         prompt += f"\n\nEDITOR INSTRUCTIONS (follow these for titles, hooks, captions and effects):\n{guide.strip()}"
     for c in clips:
-        prompt += f"\n\nCLIP {c['id']} ({c['end'] - c['start']:.0f}s):\n" + " ".join(
-            f"{i}:{w['w']}" for i, w in enumerate(per[c["id"]]))
+        items = [(w["start"], f"{i}:{w['w']}") for i, w in enumerate(per[c["id"]])]
+        items += [(g["start"], f"({g['tag']})") for g in transcript.get("tags", []) if c["start"] <= g["start"] < c["end"]]
+        prompt += f"\n\nCLIP {c['id']} ({c['end'] - c['start']:.0f}s):\n" + " ".join(x for _, x in sorted(items, key=lambda x: x[0]))
     by_id = {r["id"]: r for r in ask_claude(prompt, model, schema=schema, system=WRITE_SYSTEM)}
     from . import sfx
     for c in clips:

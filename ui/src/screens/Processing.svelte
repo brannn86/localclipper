@@ -5,6 +5,7 @@
   const steps = [
     { id: 'download', label: 'Getting the video' },
     { id: 'audio', label: 'Extracting audio' },
+    { id: 'tags', label: 'Detecting laughter, applause and music' },
     { id: 'transcribe', label: 'Transcribing' },
     { id: 'pick', label: 'Picking moments with Claude' },
     { id: 'write', label: 'Writing hooks and sound effects with Claude' },
