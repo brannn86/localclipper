@@ -68,7 +68,7 @@ def test_render_with_full_kit(home, tmp_path):
     clip = {"id": 1, "start": 0, "end": 4, "hook": "Hook"}
     (tmp_path / "out").mkdir()
     out = render.render(src, clip, t, tmp_path / "out" / "c.mp4", "9x16", kits.resolve(k["id"]), "TikTok",
-                        force_cpu=True, src_size=(640, 360))
+                        force_cpu=True)
     info = media.probe(out)
     assert (info["width"], info["height"], info["audio"]) == (1080, 1920, True)
     assert abs(info["duration"] - (1 + 4 + 1 - 2 * render.XFADE)) < 0.1

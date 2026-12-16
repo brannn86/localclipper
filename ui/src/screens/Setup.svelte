@@ -23,6 +23,8 @@
   let guide = $state('')
   let claudeModel = $state('sonnet')
   let useSfx = $state(true)
+  let zoom = $state(true)
+  let coldOpen = $state(false)
   let sfxCount = $state(0)
   api('sfx_library').then((r) => (sfxCount = Object.keys(r.files).length))
   let info = $state(null)
@@ -41,7 +43,7 @@
     error = null
     try {
       const formats = [vertical && '9x16', landscape && '16x9'].filter(Boolean)
-      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform, guide, claude_model: claudeModel, sfx: useSfx, kit })
+      const pid = await api('create_project', source, { clips: count, min_len: minLen, max_len: maxLen, model, lang, formats, safe: platform, guide, claude_model: claudeModel, sfx: useSfx, kit, zoom, cold_open: coldOpen })
       resetJob(pid)
       go('Processing', { pid })
     } catch (e) {
@@ -121,6 +123,8 @@
       <label class="row check"><input type="checkbox" bind:checked={vertical} /> Vertical 9:16 (face tracked)</label>
       <label class="row check"><input type="checkbox" bind:checked={landscape} /> Landscape 16:9</label>
     </div>
+    <label class="row check"><input type="checkbox" bind:checked={zoom} /> Punch-in zoom on key words</label>
+    <label class="row check"><input type="checkbox" bind:checked={coldOpen} /> Cold open: start with the clip's best 2-4 seconds as a teaser</label>
     {#if vertical}
       <div class="row">
         <span class="muted small">Safe zone</span>

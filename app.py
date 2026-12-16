@@ -13,7 +13,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 import bottle
 import webview
 
-from clipper import hw, kits, pick, pipeline, sfx
+from clipper import edit, hw, kits, pick, pipeline, sfx
 
 DIST = Path(__file__).parent / "ui" / "dist" / "index.html"
 PROJECTS = pipeline.ROOT / "projects"
@@ -129,6 +129,15 @@ class Api:
         r["source_file"] = next((f.name for f in d.glob("source.*")), None)
         r["outputs"] = outputs(d)
         return r
+
+    def clip_plan(self, pid, clip):
+        """What a clip will play with its current (maybe unsaved) edits: cold open + clip, and lengths."""
+        d = project_dir(pid)
+        st = pipeline.read_json(d / "project.json")["settings"]
+        opts = edit.options(st, clip)
+        pcs = edit.pieces(clip, opts)
+        return {"options": opts, "pieces": pcs, "duration": round(sum(b - a for a, b, _ in pcs), 2),
+                "original": round(clip["end"] - clip["start"], 2)}
 
     def save_clip(self, pid, clip):
         """Replaces one clip by id and deletes its rendered files so the next render redoes them."""

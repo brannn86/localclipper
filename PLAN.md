@@ -181,6 +181,13 @@ ui/                   # Svelte app
    libass fontsdir) and colors; intro/outro on 9:16 only, 0.3 s crossfade, any size fitted to
    1080x1920; optional background music looped 18 dB under the voice. Editor Style tab switches parts
    off per clip and overrides the highlight color. No ducking yet.
+6b. **Better clips** ✅ — frame-exact render plan (`edit.pieces` → `render.plan`): optional cold open
+   (Claude's best 1-5 s line first),
+   punch-in zooms on 1-2 key words (Claude), loudness to -14 LUFS with a -1 dBTP limiter.
+   Tracking checks every frame for camera cuts; a leftover shot (< 1 s) at a clip's start/end is
+   covered by freezing the real shot's first/last frame (audio untouched). Speaker framing switches
+   after 0.8 s; split screen only when both people talk. Editor Cuts tab. Silence/filler removal was
+   tried and dropped: it made clips look and sound choppy.
 7. **Polish** — first-run checks, model download progress, ETA learning, yt-dlp update button. ⏳
 
 ### Decisions made while building

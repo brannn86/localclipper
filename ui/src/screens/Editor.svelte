@@ -41,6 +41,16 @@
   function addSfx() {
     clip.sfx = [...clip.sfx, { at: +(clip.start + now).toFixed(2), name: Object.keys(lib.files)[0], vol: 0 }].sort((a, b) => a.at - b.at)
   }
+  // what the render will play (cold open + clip) with the current edits, from the same Python code
+  let plan = $state(null), planTimer
+  $effect(() => {
+    if (!clip) return
+    const c = $state.snapshot(clip)
+    clearTimeout(planTimer)
+    planTimer = setTimeout(() => api('clip_plan', ctx.pid, c).then((r) => (plan = r)).catch(() => {}), 250)
+  })
+  const zoomed = $derived(!!plan?.options.zoom && (clip?.zooms ?? []).some((z) => abs >= z.start && abs < z.end))
+  const wordsIn = (a, b) => allWords.filter((w) => w.start >= a && w.start < b).map((w) => w.w).join(' ')
   const tagIcon = { laughter: '😂', applause: '👏', music: '🎵' }
   const wordBefore = (at) => allWords.findLast((w) => w.end <= at + 0.01)?.w ?? ''
 
@@ -50,6 +60,7 @@
     clip = structuredClone(r.clips.find((c) => c.id === ctx.clipId) ?? r.clips[0])
     clip.word_edits ??= {}
     clip.sfx ??= [] // null = Claude hasn't added effects yet; editing takes over
+    clip.zooms ??= []
     clip.brand ??= {} // per-clip kit switches: { logo, intro, outro, music: false to turn off, highlight }
     clip.framing ??= [{ start: 0, end: clip.end - clip.start, mode: 'face', x: 0.5, faces: [] }]
     saved = JSON.stringify(clip)
@@ -99,6 +110,8 @@
     const W = canvas.width, H = canvas.height, sw = video.videoWidth, sh = video.videoHeight
     g.filter = 'none'
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H)
+    g.save()
+    if (zoomed) { g.translate(W / 2, H * 0.35); g.scale(1.12, 1.12); g.translate(-W / 2, -H * 0.35) } // render.ZOOM
     if (format === '16x9') {
       const s = Math.min(W / sw, H / sh)
       g.drawImage(video, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s)
@@ -116,6 +129,7 @@
       const fh = sh * W / sw
       g.drawImage(video, 0, (H - fh) / 2, W, fh)
     }
+    g.restore()
   }
 
   onMount(() => {
@@ -152,7 +166,8 @@
     newEnd = Math.min(vsrc?.hi ?? Infinity, Math.max(newEnd, newStart + 1))
     const shift = newStart - clip.start, nd = newEnd - newStart
     // keep framing on the same source moments: shift, then clip to the new length
-    let f = clip.framing.map((s) => ({ ...s, start: s.start - shift, end: s.end - shift }))
+    // held edge frames were found for the old edges: drop them
+    let f = clip.framing.map(({ hold_head, hold_tail, ...s }) => ({ ...s, start: s.start - shift, end: s.end - shift }))
       .filter((s) => s.end > 0 && s.start < nd).map((s) => ({ ...s, start: Math.max(0, +s.start.toFixed(2)), end: Math.min(nd, +s.end.toFixed(2)) }))
     if (!f.length) f = [{ ...clip.framing[0], start: 0, end: nd }]
     f[0].start = 0
@@ -280,7 +295,7 @@
     <!-- Side panel -->
     <div class="card panel">
       <div class="seg tabs">
-        {#each ['Subtitles', 'Framing', 'Text', 'Sound', 'Style'] as x}<button class:on={tab === x} onclick={() => (tab = x)}>{x}</button>{/each}
+        {#each ['Subtitles', 'Framing', 'Cuts', 'Text', 'Sound', 'Style'] as x}<button class:on={tab === x} onclick={() => (tab = x)}>{x}</button>{/each}
       </div>
 
       {#if tab === 'Subtitles'}
@@ -341,6 +356,38 @@
           {/each}
         </div>
         <button class="sm" onclick={splitSegment}>✂ Split segment at playhead</button>
+      {:else if tab === 'Cuts'}
+        {#if plan}
+          <p class="small">Renders as <b>{plan.duration.toFixed(1)}s</b>{plan.pieces.some((x) => x[2] === 'cold') ? ', cold open included' : ''}.</p>
+        {/if}
+        <h4>Cold open</h4>
+        {#if clip.cold_open}
+          <label class="row inline"><input type="checkbox" checked={plan?.options.cold_open ?? false} onchange={(e) => (clip.cold_open_on = e.target.checked)} />
+            Start with this teaser ({(clip.cold_open.end - clip.cold_open.start).toFixed(1)}s)</label>
+          <p class="small">"{wordsIn(clip.cold_open.start, clip.cold_open.end)}"</p>
+          <div class="row">
+            <button class="sm" onclick={() => seek(clip.cold_open.start - clip.start)}>Jump to it</button>
+            <button class="sm" onclick={() => (clip.cold_open = { ...clip.cold_open, start: +(clip.start + now).toFixed(2) })}>Start at playhead</button>
+            <button class="sm" onclick={() => (clip.cold_open = { ...clip.cold_open, end: +(clip.start + now).toFixed(2) })}>End at playhead</button>
+          </div>
+          {#if clip.cold_open.end - clip.cold_open.start < 1 || clip.cold_open.end - clip.cold_open.start > 5}
+            <p class="err small">A cold open must be 1-5 seconds long; this one is skipped.</p>
+          {/if}
+        {:else}
+          <p class="muted small">No cold open suggested for this clip.</p>
+          <button class="sm" onclick={() => { clip.cold_open = { start: +(clip.start + now).toFixed(2), end: +Math.min(clip.end, clip.start + now + 3).toFixed(2) }; clip.cold_open_on = true }}>Make one from the playhead (3s)</button>
+        {/if}
+
+        <h4>Punch-in zooms</h4>
+        <label class="row inline"><input type="checkbox" checked={plan?.options.zoom ?? true} onchange={(e) => (clip.zoom_on = e.target.checked)} /> Punch in</label>
+        {#each clip.zooms as z, i}
+          <div class="row">
+            <button class="sm ghost mono" onclick={() => seek(z.start - clip.start)}>{(z.start - clip.start).toFixed(1)}s</button>
+            <span class="muted small grow">"{wordsIn(z.start, z.end)}"</span>
+            <button class="sm ghost" onclick={() => clip.zooms.splice(i, 1)} aria-label="Remove punch-in">✕</button>
+          </div>
+        {/each}
+        <button class="sm" onclick={() => { const a = +(clip.start + now).toFixed(2); clip.zooms = [...clip.zooms.filter((z) => z.end <= a || z.start >= a + 1.4), { start: a, end: +Math.min(clip.end, a + 1.4).toFixed(2) }].sort((x, y) => x.start - y.start) }}>+ Punch-in at playhead (1.4s)</button>
       {:else if tab === 'Text'}
         <label>Title<input bind:value={clip.title} /></label>
         <label>Hook (on screen, top)<input bind:value={clip.hook} /></label>
@@ -410,6 +457,7 @@
       {#each (p.tags ?? []).filter((g) => g.end > clip.start && g.start < clip.end) as g}
         <div class="tagmark" title="{g.tag} (detected)" style="left:{(Math.max(0, g.start - clip.start) / dur) * 100}%; width:{((Math.min(g.end, clip.end) - Math.max(g.start, clip.start)) / dur) * 100}%">{tagIcon[g.tag]}</div>
       {/each}
+      {#each clip.zooms as z}<div class="zoommark" title="punch-in" style="left:{((z.start - clip.start) / dur) * 100}%; width:{((z.end - z.start) / dur) * 100}%"></div>{/each}
       {#each clip.sfx as e}<div class="sfxmark" style="left:{((e.at - clip.start) / dur) * 100}%" title={e.name}></div>{/each}
       <div class="head" style="left:{(now / dur) * 100}%"></div>
     </div>
@@ -461,6 +509,8 @@
   .sfx { border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
   .sfx.out { opacity: 0.5; }
   .tagmark { position: absolute; bottom: 0; height: 14px; font-size: 10px; line-height: 14px; background: #ffffff22; border-radius: 3px; z-index: 1; pointer-events: none; overflow: hidden; }
+  .zoommark { position: absolute; top: 0; height: 4px; background: #5ac8fa; z-index: 1; pointer-events: none; }
+  h4 { margin: 8px 0 0; }
   .sfxmark { position: absolute; top: 0; width: 2px; height: 10px; background: #ffcc33; z-index: 1; pointer-events: none; }
   .track { position: relative; height: 40px; background: var(--bg); border-radius: 6px; cursor: pointer; overflow: hidden; }
   .fseg { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; font-size: 11px; padding: 0 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; border-left: 2px solid var(--bg); }

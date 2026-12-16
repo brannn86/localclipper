@@ -1,4 +1,5 @@
 """Word-by-word highlighted subtitles (ASS) for one clip."""
+from . import edit
 
 SAFE_ZONES = {  # fraction of frame covered by platform UI (PLAN §4)
     "TikTok": {"top": .10, "bottom": .20, "left": .05, "right": .12},
@@ -29,7 +30,8 @@ def lines(words, per_line, gap=0.6):
     """Group words into display lines: max per_line words, break on pauses and sentence ends."""
     out, cur = [], []
     for w in words:
-        if cur and (len(cur) >= per_line or w["start"] - cur[-1]["end"] > gap or cur[-1]["w"][-1:] in ".?!"):
+        if cur and (len(cur) >= per_line or w["start"] - cur[-1]["end"] > gap or cur[-1]["w"][-1:] in ".?!"
+                    or w.get("brk")):
             out.append(cur)
             cur = []
         cur.append(w)
@@ -43,7 +45,8 @@ def hook_dur(clip):
     return min(3.0, max(1.5, 1 + 0.3 * len(clip.get("hook", "").split())))
 
 
-def build_ass(clip, transcript, w, h, style=None, safe="TikTok"):
+def build_ass(clip, transcript, w, h, style=None, safe="TikTok", pcs=None):
+    """pcs: edit.pieces() result; words are re-timed onto the output timeline (cuts, cold open)."""
     st = {**DEFAULT_STYLE, **(style or {})}
     z = SAFE_ZONES[safe if h > w else "none"]
     vertical = h > w
@@ -57,6 +60,9 @@ def build_ass(clip, transcript, w, h, style=None, safe="TikTok"):
     words = [{**x, **edits.get(f"{x['start']:.2f}", {})} for seg in transcript["segments"] for x in seg["words"]
              if x["start"] >= s0 - 0.05 and x["end"] <= s1 + 0.05]
     words = [x for x in words if x["w"]]  # empty text = removed in the editor
+    pcs = pcs or [(s0, s1, "main")]
+    words = edit.map_words(pcs, words)
+    total = sum(b - a for a, b, _ in pcs)
     if st["uppercase"]:
         words = [{**x, "w": x["w"].upper()} for x in words]
 
@@ -66,13 +72,14 @@ def build_ass(clip, transcript, w, h, style=None, safe="TikTok"):
     for n, line in enumerate(groups):
         next_start = groups[n + 1][0]["start"] if n + 1 < len(groups) else float("inf")
         for i, word in enumerate(line):
-            start = word["start"] - s0
+            start = word["start"]
             # last word lingers 0.25 s, but never into the next line (two lines would stack)
-            end = (line[i + 1]["start"] if i + 1 < len(line) else min(word["end"] + 0.25, next_start)) - s0
+            end = line[i + 1]["start"] if i + 1 < len(line) else min(word["end"] + 0.25, next_start, total,
+                                                                      word.get("cap") or total)
             text = " ".join(f"{{\\c{hi}&\\fscx108\\fscy108}}{_esc(x['w'])}{{\\r}}" if x is word else _esc(x["w"]) for x in line)
             events.append(f"Dialogue: 0,{_t(start)},{_t(end)},Sub,,0,0,0,,{text}")
     if clip.get("hook"):
-        end = min(hook_dur(clip), s1 - s0)
+        end = min(hook_dur(clip), total)
         events.insert(0, f"Dialogue: 1,{_t(0)},{_t(end)},Hook,,0,0,0,,{{\\fad(0,300)}}{_esc(clip['hook'])}")
 
     return f"""[Script Info]

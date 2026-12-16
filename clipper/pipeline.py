@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import kits, media, pick, render, sfx, tags, track, transcribe
+from . import edit, kits, media, pick, render, sfx, tags, track, transcribe
 from .progress import Progress
 
 NEEDS_PREVIEW = sys.platform == "linux"  # Linux webview (Qt) can't play H.264: editor uses VP9 previews
@@ -68,7 +68,8 @@ def run(d, on_update=print):
                                ("transcribe", not have("transcript.json")), ("pick", clips is None),
                                # sfx None = waiting for the write pass (old projects have no key: left alone)
                                ("write", clips is None or any("sfx" in c and c["sfx"] is None for c in clips)),
-                               ("track", "9x16" in st["formats"] and (clips is None or any("framing" not in c for c in clips))),
+                               # every format: tracking also finds leftover camera-shot frames at clip edges
+                               ("track", clips is None or any("framing" not in c for c in clips)),
                                ("preview", NEEDS_PREVIEW), ("render", True)] if need]
     prog = Progress(steps, on_update)
 
@@ -125,12 +126,12 @@ def run(d, on_update=print):
         prog.update("write", 1, label)
 
     size = (info["width"], info["height"])
-    if "9x16" in st["formats"]:
-        todo = [c for c in clips if "framing" not in c]
-        for i, c in enumerate(todo):
-            label = f"Tracking faces in clip {i + 1} of {len(todo)}"
-            c["framing"] = track.track(src, c, *size, lambda x: prog.update("track", (i + x) / len(todo), label))
-            write_json(d / "clips.json", clips)  # save per clip: a crash keeps finished tracking
+    todo = [c for c in clips if "framing" not in c]
+    for i, c in enumerate(todo):
+        label = f"Tracking faces in clip {i + 1} of {len(todo)}"
+        c["framing"] = track.track(src, c, *size, lambda x: prog.update("track", (i + x) / len(todo), label),
+                                   info["fps"])
+        write_json(d / "clips.json", clips)  # save per clip: a crash keeps finished tracking
 
     if NEEDS_PREVIEW:
         (d / "preview").mkdir(exist_ok=True)
@@ -155,6 +156,6 @@ def run(d, on_update=print):
     for i, (c, f) in enumerate(jobs):
         label = f"Rendering clip {i + 1} of {len(jobs)}"
         render.render(src, c, transcript, out / f"clip{c['id']:02d}_{f}.mp4", f, kit, st["safe"],
-                      lambda x: prog.update("render", (i + x) / len(jobs), label), st["force_cpu"], size)
+                      lambda x: prog.update("render", (i + x) / len(jobs), label), st["force_cpu"], edit.options(st, c))
     prog.update("render", 1, "Done")
     return out

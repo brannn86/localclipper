@@ -25,6 +25,7 @@ const fake = {
   kit_delete: (id) => { fakeKits = fakeKits.filter((x) => x.id !== id) },
   kit_choose_file: (id, slot) => ({ ...fakeKits.find((k) => k.id === id), [slot]: slot + '.file' }),
   kit_clear_file: (id, slot) => ({ ...fakeKits.find((k) => k.id === id), [slot]: null }),
+  clip_plan: (pid, c) => ({ options: { cold_open: false, zoom: true }, pieces: [[c.start, c.end, 'main']], duration: c.end - c.start, original: c.end - c.start }),
   sfx_library: () => ({ folder: '~/LocalClipper/sfx', url: '', files: { 'vine boom': 'vine boom.mp3', bruh: 'bruh.mp3', 'crowd laugh': 'crowd laugh.mp3' } }),
 }
 

@@ -1,9 +1,10 @@
 """ffmpeg render of one clip in one format."""
 import os
 import shutil
+from fractions import Fraction
 from pathlib import Path
 
-from . import hw, media, sfx, subs
+from . import edit, hw, media, sfx, subs
 from .media import run_ffmpeg
 
 FORMATS = {"9x16": (1080, 1920), "16x9": (1920, 1080)}
@@ -25,6 +26,8 @@ def _crop(src_w, src_h, cx, aspect, y_bias=0.35, max_h=None):
 
 def _segment_chain(seg, src_w, src_h, w, h, inp, out):
     """filtergraph text turning stream `inp` into stream `out` (w x h) for one framing segment."""
+    if seg["mode"] == "letterbox":  # landscape output: whole frame
+        return f"[{inp}]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[{out}]"
     if seg["mode"] == "face":
         return f"[{inp}]{_crop(src_w, src_h, seg['x'], w / h)},scale={w}:{h},setsar=1[{out}]"
     if seg["mode"] == "split":
@@ -40,18 +43,91 @@ def _segment_chain(seg, src_w, src_h, w, h, inp, out):
             f"[{out}bg][{out}fg]overlay=(W-w)/2:(H-h)/2,setsar=1[{out}]")
 
 
-def build_graph(framing, src_w, src_h, w, h, tail):
-    """framing: segments relative to clip start. tail: filters after concat (subs, encoder upload)."""
-    n = len(framing)
-    parts = [f"[0:v]split={n}" + "".join(f"[i{k}]" for k in range(n)) if n > 1 else "[0:v]null[i0]"]
-    for k, seg in enumerate(framing):
-        parts.append(f"[i{k}]trim=start={seg['start']}:end={seg['end']},setpts=PTS-STARTPTS[t{k}]")
-        parts.append(_segment_chain(seg, src_w, src_h, w, h, f"t{k}", f"s{k}"))
-    parts.append("".join(f"[s{k}]" for k in range(n)) + f"concat=n={n}:v=1:a=0" + (f",{tail}" if tail else "") + "[vout]")
-    return ";".join(parts)
+ZOOM = 1.12  # punch-in scale
+
+
+def plan(clip, pcs, framing, zooms, rate):
+    """Frame-exact plan of a clip's video. pcs: edit.pieces() in source seconds.
+
+    Returns (inputs, parts, snapped): inputs = source seek time per ffmpeg input (main clip first, then one
+    per cold-open piece), parts = video pieces {inp, lo, hi (frame range in that input), seg, zoom, hold},
+    snapped = [(start, end, kind, input)]: pcs moved onto the frame grid, so audio, subtitles and effects
+    line up with the video exactly."""
+    snap = lambda t: round(t * rate) / rate
+    s0 = snap(clip["start"])
+    inputs, parts, snapped = [s0], [], []
+    head = framing[0].get("hold_head", 0) if framing and framing[0]["start"] <= 0 else 0
+    tail = framing[-1].get("hold_tail", 0) if framing else 0
+    for a, b, kind in pcs:
+        if kind == "main":
+            inp, ss = 0, s0
+        else:  # cold open plays out of order: its own input, so the main one isn't buffered meanwhile
+            inp, ss = len(inputs), snap(a)
+            inputs.append(ss)
+        f0, f1 = round((a - ss) * rate), round((b - ss) * rate)
+        if f1 <= f0:
+            continue
+        snapped.append((ss + f0 / rate, ss + f1 / rate, kind, inp))
+        # split where the framing or a punch-in changes (times relative to the clip start)
+        cuts = {f0, f1}
+        for t in [x for g in framing for x in (g["start"], g["end"])]:  # camera cuts: exact to the frame
+            f = round((clip["start"] + t - ss) * rate)
+            if f0 < f < f1:
+                cuts.add(f)
+        for t in [x for z in zooms for x in (z["start"], z["end"])]:
+            f = round((clip["start"] + t - ss) * rate)
+            if f0 + 2 < f < f1 - 2:  # a punch-in edge right at a piece edge would leave a 1-2 frame sliver
+                cuts.add(f)
+        edges = sorted(cuts)
+        for lo, hi in zip(edges, edges[1:]):
+            mid = ss + (lo + hi) / 2 / rate - clip["start"]  # seconds from the clip start
+            seg = next((g for g in framing if g["start"] <= mid < g["end"]), framing[-1])
+            # leftover frames of another camera shot at the clip's edges show the real shot's first/last frame
+            hold = (round(head * rate), round((clip["end"] - tail - s0) * rate)) if inp == 0 and (head or tail) else None
+            parts.append({"inp": inp, "lo": lo, "hi": hi, "seg": seg, "hold": hold,
+                          "zoom": any(z["start"] <= mid < z["end"] for z in zooms)})
+    return inputs, parts, snapped
+
+
+def _frames(lo, hi, hold):
+    """trim/tpad filters giving output frames lo..hi-1 of the input, with held frames clamped into [h0, h1)."""
+    n = hi - lo
+    if not hold:
+        return f"trim=start_frame={lo}:end_frame={hi},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=2,trim=end_frame={n}"
+    h0, h1 = hold
+    h1 = max(h1, h0 + 1)
+    rlo, rhi = max(lo, h0), min(hi, h1)
+    if rhi <= rlo:  # entirely inside a held stretch: one frame, repeated
+        f = h0 if hi <= h0 else h1 - 1
+        return f"trim=start_frame={f}:end_frame={f + 1},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop={n + 2},trim=end_frame={n}"
+    return (f"trim=start_frame={rlo}:end_frame={rhi},setpts=PTS-STARTPTS,"
+            f"tpad=start_mode=clone:start={rlo - lo}:stop_mode=clone:stop={hi - rhi + 2},trim=end_frame={n}")
+
+
+def video_graph(parts, n_inputs, fps, src_w, src_h, w, h):
+    """Filtergraph lines producing [vc]: every part cropped/zoomed, concatenated in order."""
+    g = []
+    for i in range(n_inputs):
+        k = [p for p in parts if p["inp"] == i]
+        if k:
+            g.append(f"[{i}:v]fps={fps},split={len(k)}" + "".join(f"[i{i}_{j}]" for j in range(len(k))))
+    seen = {}
+    for n, p in enumerate(parts):
+        j = seen[p["inp"]] = seen.get(p["inp"], -1) + 1
+        g.append(f"[i{p['inp']}_{j}]{_frames(p['lo'], p['hi'], p['hold'])}[t{n}]")
+        g.append(_segment_chain(p["seg"], src_w, src_h, w, h, f"t{n}", f"s{n}"))
+        if p["zoom"] and p["seg"]["mode"] != "split":
+            zw, zh = _even(w / ZOOM), _even(h / ZOOM)
+            g.append(f"[s{n}]crop={zw}:{zh}:{(w - zw) // 2}:{round((h - zh) * 0.35)},scale={w}:{h},setsar=1[z{n}]")
+        else:
+            g.append(f"[s{n}]null[z{n}]")
+    g.append("".join(f"[z{n}]" for n in range(len(parts))) + f"concat=n={len(parts)}:v=1:a=0[vc]")
+    return g
 
 
 XFADE = 0.3        # seconds of crossfade into the intro and out to the outro
+LUFS = -14.0       # loudness TikTok/Reels/Shorts normalise to
+PEAK = 0.891       # limiter ceiling, -1 dBTP
 MUSIC_BELOW = 18.0  # dB under the voice for kit background music (before the kit's own offset)
 NORM_A = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
@@ -70,16 +146,38 @@ def brand(kit, clip, fmt):
             "music": on["music"] and kit["music"]}
 
 
+def _gain(path, start=0.0, dur=None):
+    """dB that brings a file (or a stretch of it) to LUFS; 0 for silence. Capped so noise isn't blown up."""
+    p = Path(path)
+    i = media.loudness(str(p.resolve()), p.stat().st_mtime, start, dur)
+    return 0.0 if i is None else max(-12.0, min(15.0, LUFS - i))
+
+
 def render(src, clip, transcript, out_path, fmt="9x16", kit=None, safe="TikTok", on_frac=None, force_cpu=False,
-           src_size=(1920, 1080)):
-    """kit: kits.resolve() result or None."""
+           opts=None):
+    """kit: kits.resolve() result or None. opts: edit.options() (cold open, punch-ins)."""
+    opts = opts or {}
     w, h = FORMATS[fmt]
+    src = Path(src).resolve()
+    info = media.probe(src)
+    rate = float(Fraction(info["fps"]))
     dur = clip["end"] - clip["start"]
+    pcs = edit.pieces(clip, opts)
+    framing = clip.get("framing") or [{"start": 0, "end": dur, "mode": "face", "x": 0.5}]
+    if fmt != "9x16":  # landscape shows the whole frame, but keeps the frozen edge frames from tracking
+        holds = {"hold_head": framing[0].get("hold_head", 0), "hold_tail": framing[-1].get("hold_tail", 0)}
+        framing = [{"start": 0, "end": dur, "mode": "letterbox", **holds}]
+    zooms = [{"start": z["start"] - clip["start"], "end": z["end"] - clip["start"]}
+             for z in clip.get("zooms") or []] if opts.get("zoom", True) else []
+    inputs, parts, snapped = plan(clip, pcs, framing, zooms, rate)
+    pcs = [x[:3] for x in snapped]
+    total = sum(b - a for a, b, _ in pcs)
+
     out_path = Path(out_path)
     part = out_path.with_name(out_path.stem + ".part.mp4")  # never leave a half-written clip under the final name
     ass = out_path.with_suffix(".ass")
     b = brand(kit, clip, fmt)
-    ass.write_text(subs.build_ass(clip, transcript, w, h, b["style"], safe), encoding="utf-8")
+    ass.write_text(subs.build_ass(clip, transcript, w, h, b["style"], safe, pcs), encoding="utf-8")
     sub = f"ass={ass.name}"  # relative name + cwd: avoids ffmpeg filter-path escaping (Windows drive colons)
     if kit and kit["font_file"]:
         fonts = out_path.parent.parent / "fonts"  # project folder: keeps out/ to just the clips
@@ -87,18 +185,17 @@ def render(src, clip, transcript, out_path, fmt="9x16", kit=None, safe="TikTok",
         shutil.copyfile(kit["font_file"], fonts / kit["font_file"].name)
         sub += ":fontsdir=../fonts"  # relative for the same Windows-path reason as the .ass
 
-    ins = [["-ss", f"{clip['start']:.3f}", "-t", f"{dur:.3f}", "-i", str(Path(src).resolve())]]
+    # main clip, then cold-open pieces, each seeked separately
+    ends = [max([b for a, b, k, i in snapped if i == 0], default=clip["end"])] + [b for a, b, k, i in snapped if i]
+    ins = [["-ss", f"{ss:.4f}", "-t", f"{e - ss + 1:.3f}", "-i", str(src)] for ss, e in zip(inputs, ends)]
 
     def add(*args):
         ins.append(list(args))
         return len(ins) - 1
 
-    # --- video: framing (or letterbox) → subtitles → logo
-    if fmt == "9x16":
-        framing = clip.get("framing") or [{"start": 0, "end": dur, "mode": "face", "x": 0.5}]
-        g = [build_graph(framing, *src_size, w, h, sub).replace("[vout]", "[vm]")]
-    else:
-        g = [f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,{sub}[vm]"]
+    # --- video: frame-exact pieces (framing, punch-ins, held edge frames) → subtitles → logo
+    g = video_graph(parts, len(inputs), info["fps"], info["width"], info["height"], w, h)
+    g.append(f"[vc]{sub}[vm]")
     if b["logo"]:
         k = add("-i", str(b["logo"]))
         z = subs.SAFE_ZONES[safe if fmt == "9x16" else "none"]
@@ -110,52 +207,61 @@ def render(src, clip, transcript, out_path, fmt="9x16", kit=None, safe="TikTok",
     else:
         v = "vm"
 
-    # --- audio: voice + sound effects + kit music, then short fades so the cut never clicks
-    fades = f"afade=t=in:d=0.05,afade=t=out:st={max(0, dur - 0.2):.3f}:d=0.2"
+    # --- audio: the same pieces (10 ms fades where pieces join), then effects and music, loudness, limiter
+    counts = {}
+    for *_, i in snapped:
+        counts[i] = counts.get(i, 0) + 1
+    for i, n in counts.items():
+        g.append(f"[{i}:a]{NORM_A},asplit={n}" + "".join(f"[r{i}_{j}]" for j in range(n)))
+    order, seen = [], {}
+    for a, b2, _, i in snapped:
+        j = seen[i] = seen.get(i, -1) + 1
+        lo, hi = a - inputs[i], b2 - inputs[i]
+        g.append(f"[r{i}_{j}]atrim=start={lo:.4f}:end={hi:.4f},asetpts=PTS-STARTPTS,"
+                 f"afade=t=in:d=0.01,afade=t=out:st={max(0, hi - lo - 0.01):.4f}:d=0.01[ap{len(order)}]")
+        order.append(f"[ap{len(order)}]")
+    g.append("".join(order) + f"concat=n={len(order)}:v=0:a=1[av]")
+
     lib = sfx.library()
     # shortcut: renamed/deleted files are skipped; effects trimmed out of the clip too
-    effects = [e for e in clip.get("sfx") or [] if e["name"] in lib and clip["start"] <= e["at"] < clip["end"]]
+    effects = [(e, t) for e in clip.get("sfx") or [] if e["name"] in lib for t in edit.place(pcs, e["at"])]
     extra = []
     if effects or b["music"]:
-        voice = sfx.mean_db(str(Path(src).resolve()), None, clip["start"], dur)
-    for e in effects:
+        voice = sfx.mean_db(str(src), None, clip["start"], dur)
+    for e, t in effects:
         k = add("-i", str(lib[e["name"]]))
-        ms = max(0, round((e["at"] - clip["start"]) * 1000))
-        g.append(f"[{k}:a]{NORM_A},volume={sfx.gain(lib[e['name']], voice, e.get('vol', 0)):.1f}dB,adelay={ms}:all=1[x{k}]")
+        g.append(f"[{k}:a]{NORM_A},volume={sfx.gain(lib[e['name']], voice, e.get('vol', 0)):.1f}dB,"
+                 f"adelay={max(0, round(t * 1000))}:all=1[x{k}]")
         extra.append(f"[x{k}]")
     if b["music"]:
         k = add("-stream_loop", "-1", "-i", str(b["music"]))  # loops a song shorter than the clip
         p = Path(b["music"])
         gain = voice - MUSIC_BELOW - sfx.mean_db(str(p), p.stat().st_mtime) + kit["music_vol"]
         # shortcut: steady level under the voice, no ducking; add sidechaincompress if music fights the speech
-        g.append(f"[{k}:a]{NORM_A},atrim=0:{dur:.3f},volume={gain:.1f}dB,afade=t=in:d=0.5,"
-                 f"afade=t=out:st={max(0, dur - 1):.3f}:d=1[x{k}]")
+        g.append(f"[{k}:a]{NORM_A},atrim=0:{total:.3f},volume={gain:.1f}dB,afade=t=in:d=0.5,"
+                 f"afade=t=out:st={max(0, total - 1):.3f}:d=1[x{k}]")
         extra.append(f"[x{k}]")
-    if extra:
-        # normalize=0 keeps the voice at full level; the limiter catches an effect landing on a loud word
-        # every input in one format first: amix given mono + stereo raises the voice ~3 dB
-        g.append(f"[0:a]{NORM_A}[v0];[v0]{''.join(extra)}amix=inputs={len(extra) + 1}:duration=first:normalize=0,"
-                 f"alimiter=limit=0.95:level=0,{fades}[am]")
-    else:
-        g.append(f"[0:a]{fades}[am]")
+    mix = f"[av]{''.join(extra)}amix=inputs={len(extra) + 1}:duration=first:normalize=0," if extra else "[av]"
+    # every input is NORM_A'd first: amix given mono + stereo raises the voice ~3 dB
+    g.append(f"{mix}volume={_gain(src, clip['start'], dur):.1f}dB,alimiter=limit={PEAK}:level=0,"
+             f"afade=t=in:d=0.05,afade=t=out:st={max(0, total - 0.2):.3f}:d=0.2[am]")
 
     # --- intro/outro: crossfade the pieces together (all normalised to the same size, rate and audio format)
-    total = dur
     pieces = [x for x in (b["intro"], "clip", b["outro"]) if x]
     if len(pieces) > 1:
         vs, as_, ds = [], [], []
         for i, f in enumerate(pieces):
             if f == "clip":
                 g.append(f"[{v}]fps=30,format=yuv420p,settb=AVTB[pv{i}];[am]{NORM_A}[pa{i}]")
-                ds.append(dur)
+                ds.append(total)
             else:
-                info = media.probe(f)
+                fi = media.probe(f)
                 k = add("-i", str(f))
                 g.append(f"[{k}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,"
                          f"setsar=1,fps=30,format=yuv420p,settb=AVTB[pv{i}]")
-                g.append(f"[{k}:a]{NORM_A}[pa{i}]" if info["audio"] else
-                         f"anullsrc=r=48000:cl=stereo,atrim=0:{info['duration']:.3f},{NORM_A}[pa{i}]")
-                ds.append(info["duration"])
+                g.append(f"[{k}:a]{NORM_A},volume={_gain(f):.1f}dB,alimiter=limit={PEAK}:level=0[pa{i}]" if fi["audio"]
+                         else f"anullsrc=r=48000:cl=stereo,atrim=0:{fi['duration']:.3f},{NORM_A}[pa{i}]")
+                ds.append(fi["duration"])
             vs.append(f"[pv{i}]")
             as_.append(f"[pa{i}]")
         cv, ca, off = vs[0], as_[0], ds[0]

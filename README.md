@@ -31,6 +31,10 @@ Sound effects: put audio files in `~/LocalClipper/sfx/` named after what they so
 (`vine boom.mp3`, `crowd laugh.wav`; subfolders are fine). Claude places them where they fit; the
 editor's Sound tab adjusts them. Untick "Add sound effects" on the new-project screen to skip.
 
+Every clip: key words get a punch-in zoom and the audio is levelled to -14 LUFS. A cold open (the
+clip's best line first) is optional. Switch these on the new-project screen, per clip in the
+editor's Cuts tab, or with `--no-zoom`, `--cold-open`.
+
 Brand kits: make them on the Brand kits screen (logo, font file, colors, vertical intro/outro,
 background music). They live in `~/LocalClipper/kits/<id>/`; use one from the CLI with `--kit <id>`.
 

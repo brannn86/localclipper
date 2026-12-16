@@ -142,7 +142,10 @@ WRITE_SYSTEM = """You are a senior short-form video editor for podcasts (TikTok,
 For each finished clip you get its exact words, numbered; (laughter), (applause) or (music) mark sounds detected
 in the audio at that point. Write everything from what is actually said in
 THAT clip: title, hook (max 6 words, shown on screen for 2 seconds, must match this clip's content),
-caption and 3-6 hashtags, in the same language as the clip (Indonesian, Sundanese or English)."""
+caption and 3-6 hashtags, in the same language as the clip (Indonesian, Sundanese or English).
+zoom: 1-2 word numbers where the video should punch in (the key word of the punchline or the strongest claim).
+cold_open: the single most gripping 1.5-4 second line, shown before the clip starts as a teaser
+(from/to word numbers, a complete phrase, NOT from the first 3 seconds); empty list if nothing works."""
 
 SFX_RULES = """
 Also add sound effects from the library below, only where one makes a moment land harder (a punchline, an
@@ -153,13 +156,17 @@ SOUND EFFECT LIBRARY: """
 
 
 def write(clips, transcript, model="sonnet", guide="", sfx_names=()):
-    """Second pass on the final clips: text written from each clip's real words, plus sound effects.
+    """Second pass on the final clips: text written from each clip's real words, sound effects, punch-in
+    zooms and a cold-open suggestion.
 
     Fixes hooks that described a neighbouring moment (the first pass sees the whole transcript at once)."""
     words = [w for s in transcript["segments"] for w in s["words"]]
     per = {c["id"]: [w for w in words if c["start"] <= w["start"] < c["end"]] for c in clips}
     item = {"id": {"type": "integer", "enum": list(per)}, "title": {"type": "string"}, "hook": {"type": "string"},
             "caption": {"type": "string"}, "hashtags": {"type": "array", "items": {"type": "string"}}}
+    item["zoom"] = {"type": "array", "items": {"type": "integer"}, "maxItems": 2}
+    item["cold_open"] = {"type": "array", "maxItems": 1, "items": {"type": "object", "required": ["from", "to"],
+                         "properties": {"from": {"type": "integer"}, "to": {"type": "integer"}}}}
     if sfx_names:
         item["sfx"] = {"type": "array", "items": {"type": "object", "properties": {
             "word": {"type": "integer"}, "name": {"type": "string", "enum": list(sfx_names)}},
@@ -174,7 +181,7 @@ def write(clips, transcript, model="sonnet", guide="", sfx_names=()):
         items += [(g["start"], f"({g['tag']})") for g in transcript.get("tags", []) if c["start"] <= g["start"] < c["end"]]
         prompt += f"\n\nCLIP {c['id']} ({c['end'] - c['start']:.0f}s):\n" + " ".join(x for _, x in sorted(items, key=lambda x: x[0]))
     by_id = {r["id"]: r for r in ask_claude(prompt, model, schema=schema, system=WRITE_SYSTEM)}
-    from . import sfx
+    from . import edit, sfx
     for c in clips:
         r, ws = by_id.get(c["id"]), per[c["id"]]
         if r:
@@ -184,4 +191,15 @@ def write(clips, transcript, model="sonnet", guide="", sfx_names=()):
         placed = [{"at": round(ws[e["word"]]["end"], 2), "name": e["name"], "vol": 0}
                   for e in (r or {}).get("sfx", []) if 0 <= e["word"] < len(ws) and e["name"] in sfx_names]
         c["sfx"] = sfx.thin(placed, c["start"], c["end"])
+        c["zooms"] = []
+        for i in sorted({i for i in (r or {}).get("zoom", []) if 0 <= i < len(ws)}):
+            z = {"start": round(max(c["start"], ws[i]["start"] - 0.05), 2), "end": round(min(c["end"], ws[i]["start"] + 1.4), 2)}
+            if not c["zooms"] or z["start"] >= c["zooms"][-1]["end"]:
+                c["zooms"].append(z)
+        c["cold_open"] = None
+        for co in (r or {}).get("cold_open", [])[:1]:
+            if 0 <= co["from"] <= co["to"] < len(ws):
+                a, b = round(ws[co["from"]]["start"] - 0.05, 2), round(min(c["end"], ws[co["to"]]["end"] + 0.12), 2)
+                if a >= c["start"] + 3 and edit.COLD_MIN <= b - a <= edit.COLD_MAX:
+                    c["cold_open"] = {"start": a, "end": b}
     return clips

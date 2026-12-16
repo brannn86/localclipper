@@ -1,5 +1,7 @@
 """Download, ffmpeg helpers (probe, audio extraction, progress parsing)."""
+import functools
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,7 +14,18 @@ def probe(path):
     v = next((s for s in info["streams"] if s["codec_type"] == "video"), None)
     return {"duration": float(info["format"]["duration"]),
             "width": v and v["width"], "height": v and v["height"],
-            "audio": any(s["codec_type"] == "audio" for s in info["streams"])}
+            "audio": any(s["codec_type"] == "audio" for s in info["streams"]),
+            "fps": _rate(v)}
+
+
+def _rate(v):
+    """Frame rate as an exact fraction string (e.g. 30000/1001) for ffmpeg's fps filter; 30 if unknown."""
+    for k in ("avg_frame_rate", "r_frame_rate"):
+        r = (v or {}).get(k, "0/0")
+        num, _, den = r.partition("/")
+        if float(num or 0) > 0 and float(den or 1) > 0:
+            return r
+    return "30"
 
 
 def run_ffmpeg(args, duration, on_frac=None, cwd=None):
@@ -59,3 +72,13 @@ def download(url, dst, on_frac=None):
 
 def copy_local(src, dst):
     shutil.copy2(src, dst)
+
+
+@functools.lru_cache(maxsize=256)
+def loudness(path, mtime=None, start=0.0, dur=None):
+    """Integrated loudness in LUFS (EBU R128), or None for silence/no audio. mtime only busts the cache."""
+    cut = ["-ss", f"{start:.3f}", "-t", f"{dur:.3f}"] if dur else []
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *cut, "-i", str(path), "-vn", "-af", "ebur128",
+                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    return float(m[-1]) if m and float(m[-1]) > -60 else None  # last match = the summary
