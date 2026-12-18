@@ -119,7 +119,8 @@ def whisper_backend(force_cpu=False):
         _add_nvidia_dll_dirs()
         import ctranslate2
         if ctranslate2.get_cuda_device_count() > 0:
-            return ("faster-whisper", "cuda", "float16")
+            ok = ctranslate2.get_supported_compute_types("cuda")  # older GPUs (GTX 10xx and before) lack fast float16
+            return ("faster-whisper", "cuda", next(t for t in ("float16", "int8_float32", "float32") if t in ok))
     return ("faster-whisper", "cpu", "int8")
 
 
@@ -137,6 +138,6 @@ if __name__ == "__main__":
         # Blackwell (RTX 50xx) check: actually run a tiny model on the GPU.
         from faster_whisper import WhisperModel
         import numpy as np
-        m = WhisperModel("tiny", device="cuda", compute_type="float16")
+        m = WhisperModel("tiny", device="cuda", compute_type=info["compute_type"])
         list(m.transcribe(np.zeros(16000, dtype=np.float32))[0])
         print("  cuda test: OK")
