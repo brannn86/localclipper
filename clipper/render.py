@@ -4,7 +4,7 @@ import shutil
 from fractions import Fraction
 from pathlib import Path
 
-from . import edit, hw, media, sfx, subs
+from . import edit, hw, kits, media, sfx, subs
 from .media import run_ffmpeg
 
 FORMATS = {"9x16": (1080, 1920), "16x9": (1920, 1080)}
@@ -134,14 +134,17 @@ NORM_A = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 def brand(kit, clip, fmt):
     """What this render gets from the kit after the clip's own switches (editor Style tab)."""
+    over = clip.get("brand") or {}
+    layout = {k: over[k] for k in ("sub_size", "sub_y") if over.get(k) is not None}
     if not kit:
-        return {"style": None, "logo": None, "intro": None, "outro": None, "music": None}
-    on = {"logo": True, "intro": True, "outro": True, "music": True, **(clip.get("brand") or {})}
-    style = {k: kit[k] for k in ("font", "color", "highlight", "outline", "uppercase")}
-    if (clip.get("brand") or {}).get("highlight"):
-        style["highlight"] = clip["brand"]["highlight"]
+        return {"style": layout or None, "logo": None, "intro": None, "outro": None, "music": None}
+    on = {"logo": True, "intro": True, "outro": True, "music": True, **over}
+    style = {k: kit[k] for k in ("font", "color", "highlight", "outline", "uppercase", "sub_size", "sub_y")} | layout
+    if over.get("highlight"):
+        style["highlight"] = over["highlight"]
     vertical = fmt == "9x16"  # intro/outro are vertical videos: landscape renders go without
-    return {"style": style, "logo": on["logo"] and kit["logo"],
+    at = [kits.clamp(over[k] if over.get(k) is not None else kit[k], 0, 1) for k in ("logo_x", "logo_y")]
+    return {"style": style, "logo": on["logo"] and kit["logo"], "logo_at": at,
             "intro": vertical and on["intro"] and kit["intro"], "outro": vertical and on["outro"] and kit["outro"],
             "music": on["music"] and kit["music"]}
 
@@ -198,11 +201,10 @@ def render(src, clip, transcript, out_path, fmt="9x16", kit=None, safe="TikTok",
     g.append(f"[vc]{sub}[vm]")
     if b["logo"]:
         k = add("-i", str(b["logo"]))
-        z = subs.SAFE_ZONES[safe if fmt == "9x16" else "none"]
         lw = _even(w * kit["logo_size"])
-        x = f"{round(w * z['left'])}" if kit["logo_pos"] == "top-left" else f"W-w-{round(w * z['right'])}"
+        lx, ly = b["logo_at"]
         g.append(f"[{k}:v]scale={lw}:-2,format=rgba,colorchannelmixer=aa={kit['logo_opacity']:.2f}[lg];"
-                 f"[vm][lg]overlay={x}:{round(h * z['top'])}[vl]")
+                 f"[vm][lg]overlay={round(w * lx)}-w/2:{round(h * ly)}[vl]")
         v = "vl"
     else:
         v = "vm"

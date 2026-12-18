@@ -29,6 +29,34 @@
   const subColor = $derived(kit?.color ?? '#ffffff')
   const subHl = $derived(clip?.brand?.highlight || kit?.highlight || '#FF6B3D')
   const subOutline = $derived(kit?.outline ?? '#000000')
+  // layout: clip override → kit → default (same order as render.brand)
+  const LAYOUT = { sub_size: 1, sub_y: 0.68, logo_x: 0.805, logo_y: 0.1 }
+  const lay = (k) => clip?.brand?.[k] ?? kit?.[k] ?? LAYOUT[k]
+  const custom = $derived(Object.keys(LAYOUT).some((k) => clip?.brand?.[k] != null))
+  // drag on the preview: moves by the pointer's offset, as a fraction of the frame
+  function drag(e, kx, ky) {
+    const r = e.currentTarget.closest('.frame').getBoundingClientRect()
+    const x0 = e.clientX, y0 = e.clientY, sx = kx && lay(kx), sy = lay(ky)
+    const fit = (v, hi) => +Math.min(hi, Math.max(kx === null ? 0.1 : 0, v)).toFixed(3)
+    const move = (m) => {
+      if (kx) clip.brand[kx] = fit(sx + (m.clientX - x0) / r.width, 1)
+      clip.brand[ky] = fit(sy + (m.clientY - y0) / r.height, kx ? 0.95 : 0.98)
+    }
+    e.preventDefault()
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true })
+  }
+  // corner grip: size scales with the pointer's distance from the subtitles' bottom-centre (their anchor)
+  function resize(e) {
+    e.stopPropagation()
+    e.preventDefault()
+    const r = e.currentTarget.parentElement.getBoundingClientRect()
+    const ax = r.left + r.width / 2, ay = r.bottom
+    const d0 = Math.hypot(e.clientX - ax, e.clientY - ay) || 1, s0 = lay('sub_size')
+    const move = (m) => (clip.brand.sub_size = +Math.min(2, Math.max(0.5, s0 * Math.hypot(m.clientX - ax, m.clientY - ay) / d0)).toFixed(2))
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true })
+  }
   const sfxUrl = (name) => lib.files[name] && `${lib.url}/${lib.files[name].split('/').map(encodeURIComponent).join('/')}`
   // shortcut: preview volume ignores the render's leveling (effects sound as loud as their files)
   function playSfx(e) {
@@ -61,7 +89,7 @@
     clip.word_edits ??= {}
     clip.sfx ??= [] // null = Claude hasn't added effects yet; editing takes over
     clip.zooms ??= []
-    clip.brand ??= {} // per-clip kit switches: { logo, intro, outro, music: false to turn off, highlight }
+    clip.brand ??= {} // per-clip kit switches: { logo, intro, outro, music: false to turn off, highlight, sub_size, sub_y, logo_x, logo_y }
     clip.framing ??= [{ start: 0, end: clip.end - clip.start, mode: 'face', x: 0.5, faces: [] }]
     saved = JSON.stringify(clip)
     format = r.project.settings.formats?.[0] ?? '9x16'
@@ -270,13 +298,19 @@
         {#if !p.media}<div class="novideo muted small">Video preview appears in the desktop app</div>{/if}
 
         {#if on('logo')}
-          {@const z = format === '9x16' ? sz : { top: 5, left: 5, right: 5 }}
-          <img class="logo" src={kitUrl(kit.logo)} alt="" style="top:{z.top}%; {kit.logo_pos === 'top-left' ? `left:${z.left}%` : `right:${z.right}%`}; width:{kit.logo_size * 100}%; opacity:{kit.logo_opacity}" />
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions (sliders in the Style tab do the same) -->
+          <img class="logo" src={kitUrl(kit.logo)} alt="" draggable="false" title="Drag to move"
+            onpointerdown={(e) => drag(e, 'logo_x', 'logo_y')}
+            style="left:{lay('logo_x') * 100}%; top:{lay('logo_y') * 100}%; width:{kit.logo_size * 100}%; opacity:{kit.logo_opacity}" />
         {/if}
         {#if clip.hook && now < hookDur}<div class="hook" style="top:{(format === '9x16' ? sz.top : 5) + 4}%">{clip.hook}</div>{/if}
         {#if line}
-          <div class="subs" style="{format === '9x16' ? `bottom:${Math.max(32, sz.bottom + 2)}%; left:${sz.left}%; right:${sz.right}%` : 'bottom:8%'}; color:{subColor}; --o:{subOutline}; --hl:{subHl}{kit?.font_file ? `; font-family:kit-font` : kit ? `; font-family:'${kit.font}'` : ''}">
+          <!-- svelte-ignore a11y_no_static_element_interactions (sliders in the Style tab do the same) -->
+          <div class="subs" title="Drag to move" onpointerdown={(e) => drag(e, null, 'sub_y')}
+            style="bottom:{(1 - lay('sub_y')) * 100}%; font-size:{(format === '9x16' ? 7 : 4.2) * lay('sub_size')}cqw; color:{subColor}; --o:{subOutline}; --hl:{subHl}{kit?.font_file ? `; font-family:kit-font` : kit ? `; font-family:'${kit.font}'` : ''}">
             {#each line as w}<span class:hl={w === curWord}>{kit && !kit.uppercase ? w.w : w.w.toUpperCase()}</span>{' '}{/each}
+            <!-- svelte-ignore a11y_no_static_element_interactions (the size slider in the Style tab does the same) -->
+            <span class="grip" title="Drag to resize" onpointerdown={resize}></span>
           </div>
         {/if}
         {#if showSafe && format === '9x16'}
@@ -427,8 +461,10 @@
         {/each}
         <button class="sm" disabled={!Object.keys(lib.files).length} onclick={addSfx}>+ Add effect at playhead</button>
       {:else if !kit}
+        {@render layout()}
         <p class="muted small">This project has no brand kit (or its kit was deleted). The kit is chosen when making a new project.</p>
       {:else}
+        {@render layout()}
         <p class="muted small">Kit <b>{kit.name}</b>. Switch parts off for this clip only.</p>
         {#each [['logo', 'Logo'], ['intro', 'Intro (9:16 only)'], ['outro', 'Outro (9:16 only)'], ['music', 'Background music']] as [k, label]}
           <label class="row inline"><input type="checkbox" disabled={!kit[k]} checked={on(k)}
@@ -443,6 +479,17 @@
       {/if}
     </div>
   </div>
+
+  {#snippet layout()}
+    <p class="muted small">Drag the subtitles or logo in the preview, or use the sliders. The safe zone is only a guide.</p>
+    <label>Subtitle size: {Math.round(lay('sub_size') * 100)}%<input type="range" min="0.5" max="2" step="0.05" value={lay('sub_size')} oninput={(e) => (clip.brand.sub_size = +e.target.value)} /></label>
+    <label>Subtitle height: {Math.round(lay('sub_y') * 100)}% from top<input type="range" min="0.1" max="0.98" step="0.01" value={lay('sub_y')} oninput={(e) => (clip.brand.sub_y = +e.target.value)} /></label>
+    {#if on('logo')}
+      <label>Logo across: {Math.round(lay('logo_x') * 100)}%<input type="range" min="0" max="1" step="0.01" value={lay('logo_x')} oninput={(e) => (clip.brand.logo_x = +e.target.value)} /></label>
+      <label>Logo down: {Math.round(lay('logo_y') * 100)}%<input type="range" min="0" max="0.95" step="0.01" value={lay('logo_y')} oninput={(e) => (clip.brand.logo_y = +e.target.value)} /></label>
+    {/if}
+    {#if custom}<button class="sm ghost" onclick={() => Object.keys(LAYOUT).forEach((k) => delete clip.brand[k])}>{kit ? 'Use kit layout' : 'Reset layout'}</button>{/if}
+  {/snippet}
 
   <!-- Timeline -->
   <div class="card col" style="gap:8px">
@@ -489,10 +536,13 @@
   .novideo { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; }
   .hook { position: absolute; left: 10%; right: 14%; text-align: center; font-weight: 800; font-size: 4.2cqw; background: #fff; color: #111; padding: 1.5cqw; border-radius: 6px; }
   .wide .hook { left: 25%; right: 25%; font-size: 2.4cqw; }
-  .subs { position: absolute; text-align: center; font-weight: 900; font-size: 7cqw; color: #fff; text-shadow: 0 0 4px var(--o), 2px 2px 0 var(--o), -2px -2px 0 var(--o), 2px -2px 0 var(--o), -2px 2px 0 var(--o); line-height: 1.15; }
+  /* hugs the text so the grip sits on its corner; 90% max = the 5% side gap the render uses */
+  .subs { left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; cursor: ns-resize; touch-action: none; user-select: none; position: absolute; text-align: center; font-weight: 900; font-size: 7cqw; color: #fff; text-shadow: 0 0 4px var(--o), 2px 2px 0 var(--o), -2px -2px 0 var(--o), 2px -2px 0 var(--o), -2px 2px 0 var(--o); line-height: 1.15; }
   .wide .subs { left: 10%; right: 10%; font-size: 4.2cqw; }
+  .grip { position: absolute; top: -6px; right: -6px; width: 12px; height: 12px; background: #fff; border: 2px solid var(--accent); border-radius: 3px; cursor: nesw-resize; opacity: 0; }
+  .frame:hover .grip { opacity: 1; }
   .subs .hl { color: var(--hl); display: inline-block; transform: scale(1.08); }
-  .logo { position: absolute; pointer-events: none; }
+  .logo { position: absolute; transform: translateX(-50%); cursor: move; touch-action: none; }
   .safe { position: absolute; border: 2px dashed #3ecf8e; pointer-events: none; }
 
   .panel { display: flex; flex-direction: column; gap: 12px; }

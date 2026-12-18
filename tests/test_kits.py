@@ -21,8 +21,7 @@ def test_save_validates_and_keeps_files_out_of_settings(home):
     k = kits.save({"name": "OZ Media", "logo": "../../etc/passwd"})
     assert k["id"] == "oz-media" and k["logo"] is None  # file slots only change via set_file
     assert kits.save({"name": "OZ Media"})["id"] == "oz-media-2"
-    with pytest.raises(ValueError):
-        kits.save({**k, "logo_pos": "bottom-left"})
+    assert kits.save({**k, "logo_x": 3, "sub_size": 0.1})["logo_x"] == 1.0
     with pytest.raises(ValueError):
         kits.save({**k, "highlight": "red"})
     assert kits.save({**k, "logo_size": 9})["logo_size"] == 0.4
@@ -43,6 +42,19 @@ def test_set_and_clear_file(home, tmp_path):
     k = kits.clear_file(k["id"], "logo")
     assert k["logo"] is None and not (home / "kits/k/logo.png").exists()
     assert kits.resolve("missing") is None and kits.resolve(None) is None
+
+
+def test_old_logo_pos_keeps_its_spot(home):
+    k = kits.save({"name": "Old"})
+    (home / "kits/old/kit.json").write_text('{"name": "Old", "logo_pos": "top-left", "logo_size": 0.2}')
+    assert kits.load("old")["logo_x"] == pytest.approx(0.15)
+
+
+def test_clip_layout_overrides_kit():
+    kit = {**kits.DEFAULT, "logo": "L"}
+    b = render.brand(kit, {"brand": {"sub_y": 0.4, "logo_x": 0.2}}, "9x16")
+    assert (b["style"]["sub_y"], b["style"]["sub_size"], b["logo_at"]) == (0.4, 1.0, [0.2, 0.10])
+    assert render.brand(None, {"brand": {"sub_size": 1.5}}, "9x16")["style"] == {"sub_size": 1.5}
 
 
 def test_brand_switches_and_vertical_only_intro():

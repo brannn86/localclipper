@@ -5,9 +5,9 @@ import shutil
 import struct
 from pathlib import Path
 
-DEFAULT = {"name": "New kit", "logo": None, "logo_pos": "top-right", "logo_size": 0.15, "logo_opacity": 0.9,
+DEFAULT = {"name": "New kit", "logo": None, "logo_x": 0.805, "logo_y": 0.10, "logo_size": 0.15, "logo_opacity": 0.9,
            "font_file": None, "font": "Montserrat ExtraBold", "color": "#FFFFFF", "highlight": "#FF6B3D",
-           "outline": "#000000", "uppercase": True, "intro": None, "outro": None, "music": None, "music_vol": 0}
+           "outline": "#000000", "uppercase": True, "sub_size": 1.0, "sub_y": 0.68, "intro": None, "outro": None, "music": None, "music_vol": 0}
 SLOTS = {  # file slot → allowed extensions
     "logo": {".png", ".jpg", ".jpeg", ".webp"},
     "font_file": {".ttf", ".otf"},
@@ -15,7 +15,8 @@ SLOTS = {  # file slot → allowed extensions
     "outro": {".mp4", ".mov", ".webm", ".mkv", ".m4v"},
     "music": {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"},
 }
-LOGO_POS = ("top-left", "top-right")
+LIMITS = (("logo_size", 0.05, 0.4), ("logo_opacity", 0.1, 1.0), ("music_vol", -24, 12),
+          ("logo_x", 0.0, 1.0), ("logo_y", 0.0, 0.95), ("sub_size", 0.5, 2.0), ("sub_y", 0.1, 0.98))
 COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -33,7 +34,15 @@ def kit_dir(kid):
 
 
 def load(kid):
-    return {**DEFAULT, **json.loads((kit_dir(kid) / "kit.json").read_text(encoding="utf-8")), "id": kid}
+    raw = json.loads((kit_dir(kid) / "kit.json").read_text(encoding="utf-8"))
+    if "logo_x" not in raw and "logo_pos" in raw:  # kits saved before free positioning: same spot (TikTok margins)
+        s = raw.get("logo_size", DEFAULT["logo_size"])
+        raw["logo_x"] = 0.05 + s / 2 if raw["logo_pos"] == "top-left" else 0.88 - s / 2
+    return {**DEFAULT, **raw, "id": kid}
+
+
+def clamp(v, lo, hi):
+    return min(hi, max(lo, float(v)))
 
 
 def list_kits():
@@ -54,14 +63,11 @@ def save(kit):
     kit = {**DEFAULT, **kit}
     if not str(kit["name"]).strip():
         raise ValueError("Kit name can't be empty")
-    if kit["logo_pos"] not in LOGO_POS:
-        raise ValueError(f"Logo position must be one of {LOGO_POS}")
     for k in ("color", "highlight", "outline"):
         if not COLOR.match(str(kit[k])):
             raise ValueError(f"{k} must be a #RRGGBB color")
-    kit["logo_size"] = min(0.4, max(0.05, float(kit["logo_size"])))
-    kit["logo_opacity"] = min(1.0, max(0.1, float(kit["logo_opacity"])))
-    kit["music_vol"] = min(12, max(-24, float(kit["music_vol"])))
+    for k, lo, hi in LIMITS:
+        kit[k] = clamp(kit[k], lo, hi)
     if kit.get("id"):
         d = kit_dir(kit["id"])
         old = load(kit["id"])

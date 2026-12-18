@@ -9,7 +9,7 @@ SAFE_ZONES = {  # fraction of frame covered by platform UI (PLAN §4)
 }
 
 DEFAULT_STYLE = {"font": "Montserrat ExtraBold", "color": "#FFFFFF", "highlight": "#FF6B3D", "outline": "#000000",
-                 "words_per_line": 4, "uppercase": True, "position": 0.68}  # position: line baseline, fraction from top
+                 "words_per_line": 4, "uppercase": True, "sub_size": 1.0, "sub_y": 0.68}  # sub_y: bottom of the lines, fraction from top
 
 
 def _color(hex_rgb):
@@ -50,9 +50,10 @@ def build_ass(clip, transcript, w, h, style=None, safe="TikTok", pcs=None):
     st = {**DEFAULT_STYLE, **(style or {})}
     z = SAFE_ZONES[safe if h > w else "none"]
     vertical = h > w
-    size = round(w * (0.075 if vertical else 0.045))
-    ml, mr = round(w * z["left"]), round(w * z["right"])
-    margin_v = round(h * max(1 - st["position"], z["bottom"] + 0.02))
+    size = round(w * (0.075 if vertical else 0.045) * min(2.0, max(0.5, float(st["sub_size"]))))
+    ml, mr = round(w * z["left"]), round(w * z["right"])  # hook keeps the platform margins
+    side = round(w * 0.05)  # subtitles: safe zone is only a guide in the editor, not enforced
+    margin_v = round(h * (1 - min(0.98, max(0.1, float(st["sub_y"])))))
     hook_v = round(h * (z["top"] + 0.04))
 
     s0, s1 = clip["start"], clip["end"]
@@ -91,7 +92,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,{st['font']},{size},{_color(st['color'])}&,&H000000FF&,{_color(st['outline'])}&,&H80000000&,-1,0,0,0,100,100,0,0,1,{max(2, size // 12)},0,2,{ml},{mr},{margin_v},1
+Style: Sub,{st['font']},{size},{_color(st['color'])}&,&H000000FF&,{_color(st['outline'])}&,&H80000000&,-1,0,0,0,100,100,0,0,1,{max(2, size // 12)},0,2,{side},{side},{margin_v},1
 Style: Hook,{st['font']},{round(size * 0.7)},&H00111111&,&H000000FF&,&H00FFFFFF&,&H00FFFFFF&,-1,0,0,0,100,100,0,0,3,{max(4, size // 6)},0,8,{ml},{mr},{hook_v},1
 
 [Events]

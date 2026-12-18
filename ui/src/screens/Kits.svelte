@@ -101,13 +101,8 @@
             {:else}
               <button class="slot" onclick={() => slot('logo')}>Choose logo (PNG with transparency)</button>
             {/if}
-            <div class="row">
-              <span class="muted small">Position</span>
-              <div class="seg">
-                <button class:on={kit.logo_pos === 'top-left'} onclick={() => (kit.logo_pos = 'top-left')}>Top left</button>
-                <button class:on={kit.logo_pos === 'top-right'} onclick={() => (kit.logo_pos = 'top-right')}>Top right</button>
-              </div>
-            </div>
+            <label>Across: {Math.round(kit.logo_x * 100)}% (centre of the logo)<input type="range" min="0" max="1" step="0.01" bind:value={kit.logo_x} /></label>
+            <label>Down: {Math.round(kit.logo_y * 100)}% (top of the logo)<input type="range" min="0" max="0.95" step="0.01" bind:value={kit.logo_y} /></label>
             <label>Size: {Math.round(kit.logo_size * 100)}% of the width<input type="range" min="0.05" max="0.4" step="0.01" bind:value={kit.logo_size} /></label>
             <label>Opacity: {Math.round(kit.logo_opacity * 100)}%<input type="range" min="0.1" max="1" step="0.05" bind:value={kit.logo_opacity} /></label>
           </div>
@@ -125,6 +120,8 @@
               <label class="grow">Outline<input type="color" bind:value={kit.outline} /></label>
             </div>
             <label class="row inline"><input type="checkbox" bind:checked={kit.uppercase} /> UPPERCASE</label>
+            <label>Size: {Math.round(kit.sub_size * 100)}%<input type="range" min="0.5" max="2" step="0.05" bind:value={kit.sub_size} /></label>
+            <label>Height: {Math.round(kit.sub_y * 100)}% from top<input type="range" min="0.1" max="0.98" step="0.01" bind:value={kit.sub_y} /></label>
             <div class="preview" style="font-family:{kit.font_file ? `kit-${kit.id}` : `'${kit.font}'`}; color:{kit.color}; --o:{kit.outline}">
               {t('kopi kita')} <span style="color:{kit.highlight}">{t('enak')}</span> {t('banget')}
             </div>

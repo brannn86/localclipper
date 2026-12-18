@@ -117,3 +117,9 @@ def test_whisper_download_reports_bytes(monkeypatch):
     seen = []
     models.whisper_download("tiny", seen.append, force_cpu=True)
     assert seen == [0.25, 1.0]
+
+
+def test_subtitle_size_and_height_ignore_safe_zone():
+    t = {"segments": [{"words": [{"w": "hi", "start": 0.0, "end": 0.5}]}]}
+    ass = subs.build_ass({"start": 0, "end": 1}, t, 1080, 1920, {"sub_y": 0.95, "sub_size": 2})
+    assert "Style: Sub,Montserrat ExtraBold,162," in ass and ",0,2,54,54,96,1" in ass  # 5% of 1920 from the bottom
