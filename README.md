@@ -66,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 
 The script installs everything it needs (uv, Python 3.12 and all Python packages, Node.js via winget,
 ffmpeg) and produces `dist\LocalClipper\LocalClipper.exe` plus `dist\LocalClipper-windows.zip`.
-Copy the zip to any Windows 10/11 PC, unzip, run `LocalClipper.exe`. Or build it on GitHub:
+Copy the zip to any Windows 10/11 PC, unzip, run `LocalClipper.exe`. The PC needs the Microsoft Edge WebView2 Runtime (built into Windows 11 and most updated Windows 10; the app links to the installer if it is missing). Or build it on GitHub:
 Actions → "Windows build" → Run workflow, then download the zip from the run.
 
 What the app fetches by itself on first use: Whisper/face/sound models, CUDA libraries on NVIDIA PCs

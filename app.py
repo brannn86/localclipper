@@ -292,6 +292,15 @@ def main():
         return cli.main()
     if not DIST.exists():
         sys.exit("UI not built. Run: cd ui && npm install && npm run build")
+    if sys.platform == "win32":
+        from webview.platforms import winforms  # picks Edge WebView2 if installed, else falls back to IE
+        if winforms.renderer == "mshtml":  # IE can't run the UI: it would just show a white window
+            import ctypes, webbrowser
+            ctypes.windll.user32.MessageBoxW(None, "LocalClipper needs the Microsoft Edge WebView2 Runtime.\n\n"
+                                             "Click OK to open the download page, install the Evergreen Runtime, "
+                                             "then start LocalClipper again.", "LocalClipper", 0x10)
+            webbrowser.open("https://developer.microsoft.com/microsoft-edge/webview2/#download")
+            sys.exit(1)
     PROJECTS.mkdir(parents=True, exist_ok=True)
     api = Api(start_media_server())
     api._window = webview.create_window("LocalClipper", str(DIST), js_api=api, width=1400, height=900, min_size=(1100, 700))
