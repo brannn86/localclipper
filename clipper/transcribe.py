@@ -18,7 +18,16 @@ def transcribe(audio, duration, model="large-v3-turbo", language=None, on_frac=N
     {lang, model, duration, segments: [{start, end, text, words: [{w, start, end, p}]}]}"""
     backend, device, compute = hw.whisper_backend(force_cpu)
     audio = load_wav(audio)
-    segs, lang = _mlx(audio, model, language) if backend == "mlx" else _fw(audio, duration, model, language, device, compute, on_frac)
+    if backend == "mlx":
+        segs, lang = _mlx(audio, model, language)
+    else:
+        try:
+            segs, lang = _fw(audio, duration, model, language, device, compute, on_frac)
+        except RuntimeError:  # GPU too old for CTranslate2's CUDA build (e.g. GTX 750 Ti) or out of VRAM
+            if device != "cuda":
+                raise
+            device = "cpu"
+            segs, lang = _fw(audio, duration, model, language, device, "int8", on_frac)
     return {"lang": lang, "model": model, "backend": f"{backend}/{device}", "duration": duration, "segments": segs}
 
 
